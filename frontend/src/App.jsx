@@ -1,0 +1,1434 @@
+import React, { useState, useRef, useEffect } from "react";
+import {
+  Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
+  Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
+  Film, Images, Volume2, VolumeX, Share2, ArrowLeft,
+} from "lucide-react";
+
+/*
+  Dispatch.
+
+  The feed is a log: posts are grouped by day, with no cards or pills.
+  Two looks (Journal: centred, airy, Literata. Zine: day in the left margin,
+  compact, Bricolage Grotesque) and three palettes (Mist green, Heather grey,
+  Newsprint red), each with its own dark mode.
+*/
+
+// ----------------------------------------------------------------- looks ----
+// Two looks (layout, type and spacing) and three palettes. Dark mode has its own
+// hand-tuned colours for each palette.
+const PALETTES = [
+  { id: "mist",    name: "Mist green",    bg: "#eaf0ec", ink: "#26302a", accent: "#2f6f57", dark: { bg: "#131d18", ink: "#dfe9e3", accent: "#7fc4a4" } },
+  { id: "heather", name: "Heather grey",  bg: "#eeedf2", ink: "#2c2b37", accent: "#5b4fc4", dark: { bg: "#1b1a24", ink: "#e6e4ee", accent: "#a89dff" } },
+  { id: "news",    name: "Newsprint red", bg: "#f7f7f7", ink: "#1a1a1a", accent: "#d1242f", dark: { bg: "#161616", ink: "#f2f2f2", accent: "#ff6b6b" } },
+];
+const LOOKS = [
+  { id: "journal", name: "Journal" }, // centred column, airy, Literata
+  { id: "zine",    name: "Zine" },    // day in the margin, compact, Bricolage Grotesque
+];
+const DEFAULT_LOOK = { look: "journal", palette: "mist" };
+const PALETTE_CSS = PALETTES.map((p) =>
+  `.dp[data-palette="${p.id}"]{--p-bg:${p.bg};--p-ink:${p.ink};--p-ac:${p.accent}}` +
+  (p.dark ? `\n.dp[data-palette="${p.id}"][data-theme="dark"]{--bg:${p.dark.bg};--ink:${p.dark.ink};--accent:${p.dark.accent}}` : "")
+).join("\n");
+
+// ---------------------------------------------------------------- styles ----
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Public+Sans:wght@400;500;600&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap');
+
+.dp{--serif:'Literata',Georgia,serif;--display:'Literata',Georgia,serif;--sans:'Public Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--title:26px;
+  --r-btn:6px;--r-md:6px;--r-lg:12px;--post-pad:40px;--prose:20px;
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--rail:112px;--gap:24px;position:relative;min-height:100vh;background:var(--bg);color:var(--ink);
+  font-family:var(--sans);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
+.dp[data-theme="light"]{--bg:var(--p-bg);--ink:var(--p-ink);--accent:var(--p-ac);--danger:#c4261d;color-scheme:light}
+.dp[data-theme="dark"]{--bg:var(--p-ink);--ink:var(--p-bg);--accent:color-mix(in srgb,var(--p-ac) 50%,#fff);--danger:#ff8f86;color-scheme:dark}
+.dp[data-theme]{--ink2:color-mix(in srgb,var(--ink) 74%,var(--bg));--ink3:color-mix(in srgb,var(--ink) 58%,var(--bg));--rule:color-mix(in srgb,var(--ink) 15%,var(--bg));--soft:color-mix(in srgb,var(--ink) 8%,var(--bg))}
+
+.dp *,.dp *::before,.dp *::after{box-sizing:border-box}
+:where(.dp) button{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0;cursor:pointer;text-align:inherit}
+:where(.dp) button:disabled{cursor:not-allowed}
+:where(.dp) :is(input,textarea){font:inherit;color:inherit;background:transparent;border:0;outline:0;width:100%;margin:0;padding:0}
+:where(.dp) ::placeholder{color:var(--ink3);opacity:1}
+.dp :focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+:where(.dp) :is(h1,h2,h3,h4,p,ol,ul,blockquote){margin:0;padding:0}
+:where(.dp) ol{list-style:none}
+.dp .dp-hide{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+@media (prefers-reduced-motion:reduce){.dp *{scroll-behavior:auto!important;transition:none!important}}
+
+/* frame */
+.dp-top{position:sticky;top:0;z-index:20;background:var(--bg)}
+.dp-top-in,.dp-wrap{max-width:792px;margin:0 auto;padding:0 var(--s4)}
+@media (min-width:760px){.dp-top-in,.dp-wrap{padding:0 var(--s5)}}
+.dp-top-in{height:56px;display:flex;align-items:center;justify-content:space-between}
+.dp-wordmark{font-family:var(--display);font-size:24px;font-weight:600;letter-spacing:-0.015em}
+.dp-right{display:flex;align-items:center;gap:var(--s5)}
+.dp-nav{display:none;align-items:center;gap:var(--s5)}
+.dp-link{font-size:15px;color:var(--ink3)}
+.dp-link:hover,.dp-link[aria-current="page"]{color:var(--ink)}
+.dp-icon{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink2)}
+.dp-icon:hover{background:var(--soft);color:var(--ink)}
+.dp-wrap{padding-bottom:96px}
+@media (min-width:760px){.dp-nav{display:flex}.dp-wrap{padding-bottom:72px}}
+
+.dp-row{display:block}
+@media (min-width:760px){
+  .dp-row,.dp-day{display:grid;grid-template-columns:var(--rail) minmax(0,1fr);column-gap:var(--gap)}
+  .dp-row>.dp-main{grid-column:2}
+}
+
+.dp-bottom{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;background:var(--bg);border-top:1px solid var(--rule);padding-bottom:env(safe-area-inset-bottom,0px)}
+.dp-bottom button{flex:1;text-align:center;padding:var(--s4) 0;font-size:15px;font-weight:500;color:var(--ink3)}
+.dp-bottom button[aria-current="page"]{color:var(--ink);font-weight:600}
+@media (min-width:760px){.dp-bottom{display:none}}
+
+/* feed */
+.dp-note{padding:var(--s4) 0 0;color:var(--ink2);font-size:15px}
+.dp-textlink{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.dp-prompt{display:block;width:100%;padding:var(--s5) 0;font-family:var(--display);font-style:italic;font-size:23px;color:var(--ink3)}
+.dp-prompt:hover{color:var(--ink2)}
+.dp-tabs{display:flex;gap:var(--s5);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--rule)}
+.dp-tabs::-webkit-scrollbar{display:none}
+.dp-tab{flex:none;padding:var(--s3) 0;margin-bottom:-1px;font-size:15px;color:var(--ink3);border-bottom:2px solid transparent;white-space:nowrap}
+.dp-tab:hover{color:var(--ink)}
+.dp-tab[aria-selected="true"]{color:var(--ink);font-weight:600;border-bottom-color:var(--ink)}
+
+.dp-daylabel{position:sticky;top:56px;z-index:5;background:var(--bg);padding:var(--s3) 0 var(--s2);align-self:start}
+.dp-daylabel b{font-size:15px;font-weight:600;margin-right:var(--s2)}
+.dp-daylabel span{font-size:14px;color:var(--ink3)}
+.dp-day+.dp-day{border-top:1px solid var(--rule)}
+.dp-posts{display:grid}
+.dp-post{padding:var(--post-pad) 0}
+.dp-post+.dp-post{border-top:1px solid var(--rule)}
+.dp-post[data-status="pending_upload"]{opacity:.5}
+.dp-posts>.dp-post:first-child{padding-top:var(--s2)}
+@media (min-width:760px){
+  .dp-daylabel{top:80px;padding:var(--s2) 0 0}
+  .dp-daylabel b,.dp-daylabel span{display:block;margin:0}
+  .dp-daylabel b{margin-bottom:var(--s1)}
+}
+
+.dp-meta{display:flex;align-items:baseline;gap:var(--s2)}
+.dp-handle{font-size:15px;font-weight:600}
+.dp-time{font-size:14px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.dp-title{margin-top:8px;font-family:var(--display);font-size:var(--title);line-height:1.18;font-weight:600;letter-spacing:-0.015em;text-wrap:balance}
+.dp-prose{margin-top:8px;font-family:var(--serif);font-size:var(--prose);line-height:1.62;max-width:34em}
+.dp-prose p,.dp-prose ul,.dp-prose blockquote{margin:0 0 .9em}
+.dp-prose>:last-child{margin-bottom:0}
+.dp-prose ul{padding-left:1.25em}
+.dp-prose h4{font-size:1.1em;font-weight:600;margin:0 0 .5em}
+.dp-prose a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.dp-prose blockquote{padding-left:16px;border-left:2px solid var(--ink3);color:var(--ink2);font-style:italic}
+.dp-prose code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8em;background:var(--soft);padding:.12em .38em;border-radius:3px}
+.dp-caption{margin-top:var(--s3);font-size:15px;color:var(--ink2);max-width:36em}
+.dp-actions{display:flex;gap:var(--s5);margin-top:var(--s2)}
+.dp-act{display:inline-flex;align-items:center;gap:var(--s2);padding:var(--s2) 0;font-size:14px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.dp-act:hover{color:var(--ink)}
+.dp-act[aria-pressed="true"]{color:var(--accent)}
+.dp-empty{padding:var(--s7) 0;color:var(--ink3)}
+
+/* share + comments */
+.dp-back{display:inline-flex;align-items:center;gap:var(--s2);padding:var(--s4) 0 var(--s2);font-size:14px;color:var(--ink3)}
+.dp-back:hover{color:var(--ink)}
+.dp-permalink{color:inherit;text-decoration:none}
+.dp-permalink:hover .dp-time{text-decoration:underline}
+.dp-post[data-detail="true"]{padding-top:var(--s2);border-bottom:1px solid var(--rule)}
+.dp-cs{padding-top:var(--s5)}
+.dp-cs-h{font-size:17px;font-weight:600;margin-bottom:var(--s4)}
+.dp-cbox textarea{display:block;resize:none;overflow:hidden;min-height:34px;padding:var(--s2) 0;border-bottom:1px solid var(--rule);font-size:15px;line-height:1.5}
+.dp-cbox textarea:focus{border-bottom-color:var(--ink)}
+.dp .dp-cbox textarea:focus-visible{outline:0}
+.dp-cbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--s2);padding-top:var(--s2)}
+.dp-cbox-count{margin-right:auto;font-size:13px;color:var(--ink3)}
+.dp-btn-s{padding:var(--s2) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:600}
+.dp-btn-s:hover{background:var(--soft)}
+.dp-btn-s[data-primary]{background:var(--ink);color:var(--bg)}
+.dp-btn-s[data-primary]:hover{opacity:.9}
+.dp-btn-s[data-primary]:disabled{opacity:.35}
+.dp-btn-s[data-danger]{color:var(--danger)}
+.dp-signin-c{display:block;width:100%;padding:var(--s3) 0;border-bottom:1px solid var(--rule);font-size:15px;color:var(--ink3)}
+.dp-signin-c:hover{color:var(--ink2)}
+.dp-clist,.dp-replies,.dp-one{list-style:none}
+.dp-clist{margin-top:var(--s5);display:grid;gap:var(--s5)}
+.dp-c-meta{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap}
+.dp-c-text{margin-top:2px;font-size:15px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.dp-mention{color:var(--accent)}
+.dp-c-acts{display:flex;align-items:center;gap:var(--s4);margin-top:var(--s1)}
+.dp-c-act{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;font-weight:500;color:var(--ink3);font-variant-numeric:tabular-nums}
+.dp-c-act:hover{color:var(--ink)}
+.dp-c-act[aria-pressed="true"]{color:var(--accent)}
+.dp-c-gone{font-size:15px;font-style:italic;color:var(--ink3)}
+.dp-replies{margin-top:var(--s2);padding-left:var(--s4);border-left:1px solid var(--rule);display:grid;gap:var(--s4)}
+.dp-c-confirm{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2);font-size:14px;color:var(--ink2)}
+.dp-c .dp-cbox{margin-top:var(--s2)}
+
+/* media */
+.dp-mv{margin-top:var(--s3)}
+.dp-media{position:relative;background:var(--soft);border-radius:var(--r-md);overflow:hidden}
+.dp-media img,.dp-media video{display:block;width:100%;aspect-ratio:4/3;object-fit:cover}
+.dp-play{position:absolute;inset:0;display:grid;place-items:center;width:100%}
+.dp-play span{width:56px;height:56px;border-radius:50%;background:rgba(10,12,16,.6);color:#fff;display:grid;place-items:center;padding-left:3px}
+.dp-dur{position:absolute;left:10px;bottom:10px;font-size:12px;color:#fff;background:rgba(10,12,16,.65);padding:2px 7px;border-radius:4px;font-variant-numeric:tabular-nums}
+.dp-car{position:relative}
+.dp-car-box{position:relative;border-radius:var(--r-md);overflow:hidden}
+.dp-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.dp-track::-webkit-scrollbar{display:none}
+.dp-slide{flex:0 0 100%;scroll-snap-align:center}
+.dp-slide .dp-media{border-radius:0}
+.dp-count{position:absolute;top:10px;right:10px;font-size:12px;color:#fff;background:rgba(10,12,16,.65);padding:2px 9px;border-radius:999px;font-variant-numeric:tabular-nums;pointer-events:none}
+.dp-dots{display:flex;justify-content:center;gap:var(--s2);margin-top:var(--s3)}
+.dp-dots i{width:6px;height:6px;border-radius:50%;background:var(--rule)}
+.dp-dots i[data-on="true"]{background:var(--ink)}
+.dp-arrow{display:none;position:absolute;top:50%;transform:translateY(-50%);width:36px;height:36px;place-items:center;border-radius:50%;background:rgba(10,12,16,.6);color:#fff}
+.dp-arrow[data-side="left"]{left:10px}.dp-arrow[data-side="right"]{right:10px}
+@media (hover:hover){.dp-arrow{display:grid}}
+.dp-zoom{display:block;width:100%;cursor:zoom-in}
+.dp-lb{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;background:#000;touch-action:pan-y}
+.dp-lb img,.dp-lb video{display:block;max-width:100%;max-height:100%;object-fit:contain}
+.dp-lb-x{position:absolute;top:max(12px,env(safe-area-inset-top,0px));left:max(12px,env(safe-area-inset-left,0px));width:40px;height:40px;display:grid;place-items:center;border-radius:50%;background:rgba(255,255,255,.16);color:#fff}
+.dp-lb-x:hover{background:rgba(255,255,255,.26)}
+.dp-lb-n{position:absolute;top:max(20px,calc(env(safe-area-inset-top,0px) + 8px));right:max(16px,env(safe-area-inset-right,0px));font-size:13px;color:#fff;font-variant-numeric:tabular-nums;pointer-events:none}
+.dp-lb .dp-arrow{background:rgba(255,255,255,.16)}
+
+/* buttons */
+.dp-primary{height:40px;padding:0 var(--s4);border-radius:var(--r-btn);background:var(--ink);color:var(--bg);font-size:15px;font-weight:600}
+.dp-primary:disabled{opacity:.3}
+.dp-quiet{font-size:15px;color:var(--ink2);padding:var(--s2) 0}
+.dp-quiet:hover{color:var(--ink)}
+
+/* composer */
+.dp-scrim-c{align-items:center;padding:var(--s4)}
+.dp-gate{width:100%;max-width:360px;background:var(--bg);border-radius:var(--r-lg);padding:var(--s5)}
+.dp-gate-h{font-family:var(--display);font-size:20px;font-weight:600;letter-spacing:-0.01em}
+.dp-gate-p{margin-top:var(--s2);font-size:15px;color:var(--ink2)}
+.dp-gate-bar{display:flex;justify-content:flex-end;gap:var(--s2);margin-top:var(--s5)}
+.dp-scrim{position:fixed;inset:0;z-index:40;display:flex;justify-content:center;background:rgba(12,14,18,.5)}
+.dp-sheet{width:100%;max-width:660px;height:100%;overflow:auto;background:var(--bg);display:flex;flex-direction:column}
+@media (min-width:760px){.dp-scrim{align-items:center}.dp-sheet{height:auto;max-height:88vh;border-radius:var(--r-lg)}}
+.dp-sheet-h{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:var(--s3) var(--s4);background:var(--bg)}
+.dp-sheet .dp-tabs{padding:0 var(--s4)}
+.dp-sheet-b{padding:var(--s5) var(--s4) var(--s6);display:grid;gap:var(--s5);align-content:start}
+.dp-in-title{font-family:var(--display);font-size:30px;font-weight:600;line-height:1.2;letter-spacing:-0.015em}
+.dp-in-body{font-family:var(--serif);font-size:19px;line-height:1.62;min-height:240px;resize:none;display:block}
+.dp-in-cap{font-size:15px;padding-bottom:var(--s2);border-bottom:1px solid var(--rule)}
+.dp-tools{display:flex;align-items:center;gap:2px}
+.dp-tools button{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink2)}
+.dp-tools button:hover{background:var(--soft);color:var(--ink)}
+.dp-grow{flex:1}
+.dp-modes{display:flex;gap:var(--s4);font-size:14px}
+.dp-modes button{color:var(--ink3)}
+.dp-modes button[aria-pressed="true"]{color:var(--ink);font-weight:600}
+.dp-drop{display:flex;flex-direction:column;align-items:center;gap:var(--s2);padding:var(--s6) var(--s4);border:1.5px dashed var(--ink3);border-radius:var(--r-md);color:var(--ink2);text-align:center;cursor:pointer}
+.dp-drop:hover,.dp-drop:focus-within{border-color:var(--ink);color:var(--ink)}
+.dp-drop small{font-size:13px;color:var(--ink3)}
+.dp-preview{display:block;width:100%;max-height:360px;object-fit:contain;background:var(--soft);border-radius:var(--r-md)}
+.dp-inline{display:flex;gap:var(--s5);font-size:15px}
+.dp-inline label{color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+.dp-files{display:grid}
+.dp-file{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:var(--s4);align-items:center;padding:var(--s3) 0;border-bottom:1px solid var(--rule)}
+.dp-thumb{position:relative;width:56px;height:56px;border-radius:var(--r-md);overflow:hidden;background:var(--soft)}
+.dp-thumb img,.dp-thumb video{width:100%;height:100%;object-fit:cover;display:block}
+.dp-idx{position:absolute;left:3px;top:3px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:rgba(10,12,16,.7);color:#fff;font-size:11px;display:grid;place-items:center}
+.dp-file-t{min-width:0;display:grid}
+.dp-file-t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.dp-file-t em{font-style:normal;font-size:13px;color:var(--ink3)}
+.dp-file-a{display:flex}
+.dp-file-a button{width:34px;height:34px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink2)}
+.dp-file-a button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.dp-file-a button:disabled{opacity:.25}
+
+/* profile */
+.dp-prof-h{display:flex;justify-content:space-between;align-items:flex-start;padding:var(--s5) 0 var(--s4)}
+.dp-handle-lg{font-family:var(--display);font-size:36px;font-weight:600;letter-spacing:-0.02em;line-height:1.1}
+.dp-ink3{color:var(--ink3);font-size:15px;margin-top:var(--s1)}
+.dp-setting{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);padding:var(--s4) 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:15px;cursor:pointer;position:relative}
+.dp-setting input{position:absolute;opacity:0;width:1px;height:1px}
+.dp-switch{flex:none;position:relative;width:40px;height:24px;border-radius:12px;background:var(--rule);transition:background .15s}
+.dp-switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--bg);transition:transform .15s}
+.dp-setting input:checked+.dp-switch{background:var(--ink)}
+.dp-setting input:checked+.dp-switch::after{transform:translateX(16px)}
+.dp-setting input:focus-visible+.dp-switch{outline:2px solid var(--accent);outline-offset:2px}
+.dp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s1);margin-top:var(--s5)}
+.dp-tile{position:relative;aspect-ratio:1/1;background:var(--soft);overflow:hidden;border-radius:var(--r-md)}
+.dp-tile img,.dp-tile video{width:100%;height:100%;object-fit:cover;display:block}
+.dp-tile-text{display:block;padding:var(--s3);font-family:var(--serif);font-size:14px;line-height:1.3;color:var(--ink);overflow:hidden;max-height:100%}
+.dp-badge{position:absolute;top:7px;right:7px;color:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+
+/* viewer */
+.dp-story{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column}
+.dp-seg{display:flex;gap:var(--s1);padding:var(--s3) var(--s4) 0}
+.dp-seg i{flex:1;height:2px;border-radius:1px;background:var(--rule)}
+.dp-seg i[data-on="true"]{background:var(--ink)}
+.dp-story-h{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s2) var(--s2) var(--s3)}
+.dp-story-h .dp-meta{flex:1;min-width:0;padding-left:var(--s1)}
+.dp-story-h .dp-quiet{padding:var(--s2) var(--s3);font-size:14px}
+.dp-stage{position:relative;flex:1;min-height:0;display:flex;justify-content:center}
+.dp-story-body{flex:1;max-width:660px;overflow:auto;padding:var(--s2) var(--s4) var(--s4);display:flex;flex-direction:column;justify-content:center}
+.dp-story .dp-mv{margin-top:0}
+.dp-story .dp-media img,.dp-story .dp-media video{aspect-ratio:auto;height:min(60vh,600px);object-fit:contain}
+.dp-story .dp-title{font-size:30px;margin:0 0 var(--s3)}
+.dp-story .dp-prose{font-size:21px;margin-top:0}
+.dp-story .dp-caption{margin-top:var(--s3)}
+.dp-zone{position:absolute;width:34%;z-index:5}
+.dp-zone[data-side="left"]{left:0}.dp-zone[data-side="right"]{right:0}
+.dp-hint{text-align:center;font-size:13px;color:var(--ink3);padding:var(--s2) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom,0px))}
+
+/* sign in */
+.dp-auth{min-height:100vh;max-width:440px;margin:0 auto;padding:var(--s7) var(--s5);display:flex;flex-direction:column;justify-content:center;gap:var(--s6)}
+.dp-auth h1{font-family:var(--display);font-size:clamp(38px,10vw,52px);line-height:1.04;font-weight:500;letter-spacing:-0.025em;text-wrap:balance}
+.dp-auth p{color:var(--ink2);font-size:17px;max-width:30em}
+.dp-stack{display:grid;gap:var(--s3)}
+.dp-oauth{height:50px;border-radius:var(--r-btn);border:1px solid var(--ink);font-weight:600;text-align:center}
+.dp-oauth[data-solid="true"]{background:var(--ink);color:var(--bg)}
+.dp-corner{position:absolute;top:var(--s3);right:var(--s4)}
+.dp-handle-in{display:flex;align-items:baseline;gap:var(--s1);padding:var(--s2) 0;border-bottom:2px solid var(--ink);font-family:var(--display);font-size:30px}
+.dp-handle-in[data-state="ok"]{border-bottom-color:var(--accent)}
+.dp-handle-in[data-state="taken"]{border-bottom-color:var(--danger)}
+.dp-handle-in span{color:var(--ink3)}
+.dp-status{font-size:14px;color:var(--ink3);min-height:21px}
+.dp-status[data-state="taken"]{color:var(--danger)}
+.dp-auth .dp-primary{height:50px;border-radius:var(--r-btn);font-size:16px}
+
+ .dp[data-look="zine"]{--serif:'Instrument Sans',system-ui,sans-serif;--display:'Bricolage Grotesque',system-ui,sans-serif;--sans:'Instrument Sans',system-ui,sans-serif;--title:34px;--post-pad:var(--s4);--prose:17px}
+@media (min-width:760px){
+  .dp[data-look="journal"] .dp-row,.dp[data-look="journal"] .dp-day{display:block}
+  .dp[data-look="journal"] .dp-top-in,.dp[data-look="journal"] .dp-wrap{max-width:688px}
+  .dp[data-look="journal"] .dp-daylabel{top:56px;padding:var(--s3) 0 var(--s2)}
+  .dp[data-look="journal"] .dp-daylabel b,.dp[data-look="journal"] .dp-daylabel span{display:inline}
+  .dp[data-look="journal"] .dp-daylabel b{margin:0 var(--s2) 0 0}
+}
+.dp-controls{display:flex;align-items:center;gap:var(--s1)}
+.dp-pal{position:relative}
+.dp-sw{display:flex;flex:none;width:36px;height:20px;border-radius:4px;overflow:hidden;border:1px solid var(--rule)}
+.dp-sw i{flex:1}
+.dp-menu{position:fixed;right:var(--s4);top:60px;z-index:30;width:min(272px,calc(100vw - 32px));max-height:calc(100vh - 80px);overflow:auto;background:var(--bg);border:1px solid var(--rule);border-radius:var(--r-md);padding:var(--s2)}
+@media (min-width:760px){.dp-menu{position:absolute;right:0;top:calc(100% + var(--s2))}}
+.dp-menu button{display:flex;align-items:center;gap:var(--s3);width:100%;padding:var(--s2);border-radius:6px;font-size:15px}
+.dp-menu button:hover{background:var(--soft)}
+.dp-mh{font-size:13px;color:var(--ink3);margin:var(--s4) var(--s2) var(--s2)}
+.dp-mh:first-child{margin-top:var(--s2)}
+.dp-opts{display:flex;flex-wrap:wrap;gap:var(--s2);padding:0 var(--s2)}
+.dp-menu .dp-opts button{display:block;width:auto;padding:var(--s1) var(--s3);border:1px solid var(--rule);border-radius:var(--r-btn);font-size:14px}
+.dp-menu .dp-opts button[aria-checked="true"]{border-color:var(--ink);font-weight:600}
+
+.dp-menu button[aria-checked="true"]{font-weight:600}
+.dp-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:60;background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:500}
+@media (min-width:760px){.dp-toast{bottom:var(--s6)}}
+` + PALETTE_CSS;
+
+// ------------------------------------------------------------------ data ----
+const FORMATS = [
+  { key: "text", label: "Text" },
+  { key: "image", label: "Photo" },
+  { key: "video", label: "Video" },
+  { key: "carousel", label: "Carousel" },
+];
+const MAX_ITEMS = 10;
+const MIN = 60000;
+const T0 = Date.now();
+const ago = (m) => T0 - m * MIN;
+const pic = (s) => `https://picsum.photos/seed/${s}/1200/900`;
+const CLIPS = [
+  "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
+  "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/rabbit320.mp4",
+];
+const TAKEN = ["admin", "root", "dispatch", "support", "marlowe", "nightwire"];
+
+const SEED = [
+  { id: 8, mine: true, handle: "marlowe", format: "carousel", createdAt: ago(5),
+    title: "Teardown, before and after",
+    caption: "Swapped the belt and cleaned the heads. The clip at the end is the first run that worked.",
+    items: [{ type: "image", src: pic("teardown-1") }, { type: "video", src: CLIPS[0], poster: pic("teardown-2") }],
+    likes: 67 },
+  { id: 7, mine: true, handle: "marlowe", format: "video", createdAt: ago(40), title: null,
+    caption: "Sprocket noise from the old projector, salvaged and looped.",
+    items: [{ type: "video", src: CLIPS[1], poster: pic("projector") }],
+    likes: 31 },
+  { id: 6, mine: true, handle: "marlowe", format: "image", createdAt: ago(95), title: null,
+    caption: "Found this typewriter ribbon tin at the market. Still has ink.",
+    items: [{ type: "image", src: pic("ribbon-tin") }],
+    likes: 22 },
+  { id: 5, mine: true, handle: "marlowe", format: "text", createdAt: ago(190), title: "On slow mornings",
+    body: "There's a particular kind of quiet that only exists before **7am**, before the first notification and before the coffee finishes. I've started *writing here first*, before anywhere else.\n\n> the blank page is the only honest editor",
+    likes: 12 },
+  { id: 4, handle: "corvid.exposures", format: "carousel", createdAt: ago(26 * 60), title: "Contact sheet, roll 12",
+    caption: "Three frames from the same negative strip.",
+    items: [{ type: "image", src: pic("roll-1") }, { type: "image", src: pic("roll-2") }, { type: "image", src: pic("roll-3") }],
+    likes: 41 },
+  { id: 3, handle: "nightwire", format: "text", createdAt: ago(29 * 60), title: null,
+    body: "Shipped the audit pipeline rewrite. Latency went from `340ms` to `41ms` at p99.\n\nThe fix wasn't the cache. It was removing the third write nobody remembered we needed. Notes are [here](https://example.com).",
+    likes: 57 },
+  { id: 2, handle: "paperweight", format: "image", createdAt: ago(52 * 60), title: null,
+    caption: "Rain on the studio skylight.",
+    items: [{ type: "image", src: pic("skylight") }],
+    likes: 19 },
+];
+
+// Comments. A deleted comment stays in the list with deleted: true and its text removed
+// (the API blanks the text on delete), so it keeps its place and its replies stay attached.
+const SEED_COMMENTS = {
+  3: [
+    { id: "c1", handle: "paperweight", text: "The third write nobody remembered. Every system has one.", createdAt: ago(28 * 60), likes: 14 },
+    { id: "c2", handle: "corvid.exposures", parent: "c1", text: "Found ours in a migration from 2019.", createdAt: ago(27 * 60), likes: 3 },
+    { id: "c11", handle: "nightwire", parent: "c1", deleted: true, text: "", createdAt: ago(26.5 * 60), likes: 0 },
+    { id: "c3", handle: "paperweight", parent: "c2", text: "@corvid.exposures how long did it take to spot it?", createdAt: ago(26 * 60), likes: 1 },
+    { id: "c4", handle: "nightwire", deleted: true, text: "", createdAt: ago(25.5 * 60), likes: 0 },
+    { id: "c5", handle: "corvid.exposures", parent: "c4", text: "Agreed. The p99 number is the real story.", createdAt: ago(25 * 60), likes: 2 },
+    { id: "c6", handle: "marlowe", mine: true, parent: "c4", text: "Same here, p50 hides everything.", createdAt: ago(24 * 60), likes: 0 },
+    { id: "c7", handle: "marlowe", mine: true, text: "What did the flame graph look like before?", createdAt: ago(20 * 60), likes: 2, edited: true },
+  ],
+  8: [
+    { id: "c8", handle: "nightwire", text: "That last clip is great. Belt tension?", createdAt: ago(3), likes: 4 },
+    { id: "c9", handle: "marlowe", mine: true, parent: "c8", text: "About 2 mm of give. Any tighter and it squeals.", createdAt: ago(1), likes: 1 },
+  ],
+  5: [
+    { id: "c10", handle: "paperweight", text: "Writing first, everything else after. Stealing this.", createdAt: ago(150), likes: 5 },
+  ],
+};
+
+// --------------------------------------------------------------- helpers ----
+const fmtTime = (ts) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ts));
+function dayLabel(ts) {
+  const d = new Date(ts);
+  const today = new Date();
+  const yest = new Date();
+  yest.setDate(today.getDate() - 1);
+  const short = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(d);
+  if (d.toDateString() === today.toDateString()) return { main: "Today", sub: short };
+  if (d.toDateString() === yest.toDateString()) return { main: "Yesterday", sub: short };
+  return {
+    main: new Intl.DateTimeFormat("en-GB", { weekday: "long" }).format(d),
+    sub: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(d),
+  };
+}
+function groupByDay(posts) {
+  const groups = [];
+  posts.forEach((p) => {
+    const key = new Date(p.createdAt).toDateString();
+    let g = groups[groups.length - 1];
+    if (!g || g.key !== key) { g = { key, label: dayLabel(p.createdAt), posts: [] }; groups.push(g); }
+    g.posts.push(p);
+  });
+  return groups;
+}
+function fmtDur(s) {
+  if (!isFinite(s)) return "";
+  return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
+let fileCounter = 0;
+
+// -------------------------------------------------------------- markdown ----
+function relTime(ts) {
+  const m = Math.max(0, Math.round((Date.now() - ts) / MIN));
+  if (m < 1) return "just now";
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.round(h / 24);
+  return d < 30 ? `${d}d ago` : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(ts));
+}
+const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+const postUrl = (id) => `${window.location.origin}/p/${id}`;
+const postIdFromPath = () => {
+  const m = /^\/p\/([^/]+)\/?$/.exec(window.location.pathname);
+  return m ? m[1] : null;
+};
+const pushPath = (path) => { try { window.history.pushState({}, "", path); } catch { /* sandboxed preview */ } };
+
+// Group a flat comment list into threads. Replies of any depth sit under their top-level comment,
+// one level of indentation, like YouTube. Deleted comments are still in the list.
+function buildThreads(list) {
+  const byId = new Map(list.map((c) => [c.id, c]));
+  const rootOf = (c) => {
+    let cur = c;
+    while (cur.parent && byId.has(cur.parent)) cur = byId.get(cur.parent);
+    return cur.id;
+  };
+  const threads = new Map();
+  for (const c of list) {
+    const r = rootOf(c);
+    if (!threads.has(r)) threads.set(r, { id: r, head: byId.get(r), replies: [] });
+    if (c.id !== r) threads.get(r).replies.push(c);
+  }
+  return [...threads.values()]
+    .map((t) => ({ ...t, replies: t.replies.sort((a, b) => a.createdAt - b.createdAt) }))
+    .sort((a, b) => b.head.createdAt - a.head.createdAt);
+}
+
+function withMention(text) {
+  const m = /^(@[a-z0-9._]+)(\s[\s\S]*)?$/.exec(text);
+  return m ? <><span className="dp-mention">{m[1]}</span>{m[2]}</> : text;
+}
+
+function inline(text, base) {
+  const out = [];
+  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
+  let last = 0, m, i = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const t = m[0];
+    const k = `${base}-${i++}`;
+    if (t.startsWith("**")) out.push(<strong key={k}>{t.slice(2, -2)}</strong>);
+    else if (t.startsWith("*")) out.push(<em key={k}>{t.slice(1, -1)}</em>);
+    else if (t.startsWith("`")) out.push(<code key={k}>{t.slice(1, -1)}</code>);
+    else {
+      const mm = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(t);
+      const href = /^https?:\/\//.test(mm[2]) ? mm[2] : "#";
+      out.push(<a key={k} href={href} target="_blank" rel="noreferrer noopener">{mm[1]}</a>);
+    }
+    last = m.index + t.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+function Markdown({ source }) {
+  const blocks = source.trim().split(/\n{2,}/);
+  return (
+    <div className="dp-prose">
+      {blocks.map((b, i) => {
+        const lines = b.split("\n");
+        if (lines.every((l) => l.startsWith("> "))) {
+          return <blockquote key={i}>{inline(lines.map((l) => l.slice(2)).join(" "), i)}</blockquote>;
+        }
+        if (lines.every((l) => /^[-*] /.test(l))) {
+          return <ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.slice(2), `${i}-${j}`)}</li>)}</ul>;
+        }
+        if (/^#{1,3} /.test(b)) return <h4 key={i}>{inline(b.replace(/^#{1,3} /, ""), i)}</h4>;
+        return (
+          <p key={i}>
+            {lines.map((l, j) => <React.Fragment key={j}>{j > 0 && <br />}{inline(l, `${i}-${j}`)}</React.Fragment>)}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
+// ----------------------------------------------------------------- media ----
+function VideoPlayer({ item, viewer = false, run = false, sound = false, onOpen }) {
+  const ref = useRef(null);
+  const [playing, setPlaying] = useState(false);
+  const [dur, setDur] = useState(null);
+
+  useEffect(() => { if (ref.current) ref.current.muted = viewer ? !sound : false; }, [sound, viewer]);
+  useEffect(() => {
+    const v = ref.current;
+    if (!v || !viewer) return;
+    if (run) { const p = v.play(); if (p && p.catch) p.catch(() => {}); } else { v.pause(); }
+  }, [run, viewer]);
+
+  function toggle() {
+    const v = ref.current;
+    if (!v) return;
+    if (v.paused) { const p = v.play(); if (p && p.catch) p.catch(() => {}); } else v.pause();
+  }
+
+  return (
+    <div className="dp-media">
+      <video
+        ref={ref}
+        src={item.poster ? item.src : `${item.src}#t=0.1`}
+        poster={item.poster}
+        preload="metadata"
+        playsInline
+        loop={viewer}
+        controls={!viewer && playing}
+        onLoadedMetadata={(e) => setDur(e.currentTarget.duration)}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onClick={viewer ? toggle : undefined}
+      />
+      {!playing && (
+        <button type="button" className="dp-play" aria-label={viewer || !onOpen ? "Play video" : "Play video fullscreen"}
+          onClick={viewer || !onOpen ? toggle : onOpen}>
+          <span><Play size={22} fill="currentColor" /></span>
+        </button>
+      )}
+      {!playing && dur ? <span className="dp-dur">{fmtDur(dur)}</span> : null}
+    </div>
+  );
+}
+
+function MediaItem(props) {
+  if (props.item.type === "video") return <VideoPlayer {...props} />;
+  const img = <img src={props.item.src} alt="" loading="lazy" draggable={false} />;
+  return (
+    <div className="dp-media">
+      {props.onOpen && !props.viewer
+        ? <button type="button" className="dp-zoom" aria-label="View fullscreen" onClick={props.onOpen}>{img}</button>
+        : img}
+    </div>
+  );
+}
+
+function Carousel({ items, viewer, autoplay, sound, onOpen }) {
+  const ref = useRef(null);
+  const [i, setI] = useState(0);
+  const onScroll = (e) => {
+    const el = e.currentTarget;
+    if (!el.clientWidth) return;
+    const n = Math.round(el.scrollLeft / el.clientWidth);
+    if (n !== i) setI(n);
+  };
+  const go = (n) => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollTo({ left: n * el.clientWidth, behavior: "smooth" });
+    setI(n);
+  };
+  return (
+    <div className="dp-car">
+      <div className="dp-car-box">
+        <div className="dp-track" ref={ref} onScroll={onScroll}>
+          {items.map((it, k) => (
+            <div className="dp-slide" key={k}>
+              <MediaItem item={it} viewer={viewer} run={!!(viewer && autoplay && k === i)} sound={sound}
+                onOpen={onOpen ? () => onOpen(k) : undefined} />
+            </div>
+          ))}
+        </div>
+        <span className="dp-count">{i + 1}/{items.length}</span>
+        {i > 0 && <button type="button" className="dp-arrow" data-side="left" aria-label="Previous" onClick={() => go(i - 1)}><ChevronLeft size={20} /></button>}
+        {i < items.length - 1 && <button type="button" className="dp-arrow" data-side="right" aria-label="Next" onClick={() => go(i + 1)}><ChevronRight size={20} /></button>}
+      </div>
+      <div className="dp-dots" aria-hidden="true">
+        {items.map((_, k) => <i key={k} data-on={k === i} />)}
+      </div>
+    </div>
+  );
+}
+
+// Fullscreen viewer for feed media. Arrow keys / swipe move between items, Esc closes.
+function Lightbox({ items, start, onClose }) {
+  const [i, setI] = useState(start);
+  const x0 = useRef(null);
+  const closeRef = useRef(null);
+  const it = items[i];
+  const prev = () => setI((n) => Math.max(n - 1, 0));
+  const next = () => setI((n) => Math.min(n + 1, items.length - 1));
+
+  useEffect(() => {
+    const opener = document.activeElement;
+    closeRef.current && closeRef.current.focus();
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = overflow; opener && opener.focus && opener.focus(); };
+  }, []);
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowLeft") prev();
+      else if (e.key === "ArrowRight") next();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  return (
+    <div className="dp-lb" role="dialog" aria-modal="true" aria-label="Media viewer"
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+      onTouchStart={(e) => { x0.current = e.touches[0].clientX; }}
+      onTouchEnd={(e) => {
+        if (x0.current === null) return;
+        const dx = e.changedTouches[0].clientX - x0.current;
+        x0.current = null;
+        if (Math.abs(dx) > 50) (dx < 0 ? next : prev)();
+      }}>
+      {it.type === "video"
+        ? <video key={i} src={it.src} poster={it.poster} controls autoPlay playsInline />
+        : <img key={i} src={it.src} alt="" draggable={false} />}
+      <button type="button" className="dp-lb-x" ref={closeRef} aria-label="Close" onClick={onClose}><X size={22} /></button>
+      {items.length > 1 && <span className="dp-lb-n">{i + 1}/{items.length}</span>}
+      {i > 0 && <button type="button" className="dp-arrow" data-side="left" aria-label="Previous" onClick={prev}><ChevronLeft size={20} /></button>}
+      {i < items.length - 1 && <button type="button" className="dp-arrow" data-side="right" aria-label="Next" onClick={next}><ChevronRight size={20} /></button>}
+    </div>
+  );
+}
+
+function MediaView({ items, viewer = false, autoplay = false, sound = false }) {
+  const [lb, setLb] = useState(null);
+  const onOpen = viewer ? undefined : (k) => setLb(typeof k === "number" ? k : 0);
+  return (
+    <>
+      {items.length === 1
+        ? <MediaItem item={items[0]} viewer={viewer} run={viewer && autoplay} sound={sound} onOpen={onOpen} />
+        : <Carousel items={items} viewer={viewer} autoplay={autoplay} sound={sound} onOpen={onOpen} />}
+      {lb !== null && <Lightbox items={items} start={lb} onClose={() => setLb(null)} />}
+    </>
+  );
+}
+
+function Thumb({ item }) {
+  if (item.type === "video" && !item.poster) return <video src={`${item.src}#t=0.1`} preload="metadata" muted playsInline />;
+  return <img src={item.poster || item.src} alt="" loading="lazy" />;
+}
+
+// ------------------------------------------------------------------ post ----
+function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onShare, saved, onSave, detail = false }) {
+  const [liked, setLiked] = useState(false);
+  const [likes, setLikes] = useState(post.likes);
+  const handle = post.mine && username ? username : post.handle;
+  const gate = (what) => { if (!canAct) onGate(what); return canAct; };
+  const pending = post.status === "pending_upload";
+  const open = (e) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; // let the browser open a new tab
+    e.preventDefault();
+    onOpen(post.id);
+  };
+  return (
+    <article className="dp-post" data-status={post.status || "posted"} data-detail={detail} aria-busy={pending}>
+      <div className="dp-meta">
+        <span className="dp-handle">@{handle}</span>
+        {pending ? (
+          <time className="dp-time" dateTime={new Date(post.createdAt).toISOString()}>{fmtTime(post.createdAt)}</time>
+        ) : (
+          <a className="dp-permalink" href={`/p/${post.id}`} onClick={open}>
+            <time className="dp-time" dateTime={new Date(post.createdAt).toISOString()}>
+              {detail ? `${dayLabel(post.createdAt).main}, ` : ""}{fmtTime(post.createdAt)}
+            </time>
+          </a>
+        )}
+        {pending && <span className="dp-time" role="status">Uploading…</span>}
+      </div>
+      {post.title && <h3 className="dp-title">{post.title}</h3>}
+      {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
+      {post.format !== "text" && post.caption ? <p className="dp-caption">{post.caption}</p> : null}
+      {!pending && <div className="dp-actions">
+        <button type="button" className="dp-act" aria-pressed={liked} aria-label="Like"
+          onClick={() => { if (gate("like posts")) { setLiked(!liked); setLikes(likes + (liked ? -1 : 1)); } }}>
+          <Heart size={18} fill={liked ? "currentColor" : "none"} />{likes}
+        </button>
+        <button type="button" className="dp-act" aria-label={`Comments, ${commentCount}`}
+          onClick={() => (detail ? document.getElementById("comments")?.scrollIntoView({ behavior: "smooth" }) : onOpen(post.id))}>
+          <MessageCircle size={18} />{commentCount}
+        </button>
+        <button type="button" className="dp-act" aria-pressed={saved} aria-label={saved ? "Saved" : "Save"}
+          onClick={() => { if (gate("save posts")) onSave(post); }}>
+          <Bookmark size={18} fill={saved ? "currentColor" : "none"} />
+        </button>
+        <button type="button" className="dp-act" aria-label="Share" onClick={() => onShare(post)}><Share2 size={18} /></button>
+      </div>}
+    </article>
+  );
+}
+
+// -------------------------------------------------------------- comments ----
+function CommentBox({ initial = "", placeholder, submitLabel = "Comment", persistent = false, autoFocus = false, onSubmit, onCancel }) {
+  const [text, setText] = useState(initial);
+  const [focused, setFocused] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+  useEffect(() => {
+    if (autoFocus && ref.current) { ref.current.focus(); const n = ref.current.value.length; ref.current.setSelectionRange(n, n); }
+  }, [autoFocus]);
+  const bar = persistent || focused || text.length > 0;
+  const ok = text.trim().length > 0 && text.length <= 2000;
+  const submit = () => { if (!ok) return; onSubmit(text.trim()); setText(""); };
+  return (
+    <div className="dp-cbox">
+      <textarea ref={ref} rows={1} value={text} maxLength={2000} placeholder={placeholder} aria-label={placeholder || submitLabel}
+        onChange={(e) => setText(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(); }} />
+      {bar && (
+        <div className="dp-cbox-bar">
+          {text.length > 1800 && <span className="dp-cbox-count">{text.length}/2000</span>}
+          {(onCancel || text.length > 0) && (
+            <button type="button" className="dp-btn-s" onClick={() => { setText(initial); onCancel && onCancel(); }}>Cancel</button>
+          )}
+          <button type="button" className="dp-btn-s" data-primary disabled={!ok} onClick={submit}>{submitLabel}</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Comments({ list, update, username, canAct, onGate, onSignIn }) {
+  const [liked, setLiked] = useState(() => new Set());
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [editing, setEditing] = useState(null);
+  const [confirming, setConfirming] = useState(null);
+  const threads = buildThreads(list);
+  const live = list.filter((c) => !c.deleted).length;
+  const gate = (what) => { if (!canAct) onGate(what); return canAct; };
+  const flip = (setter, id) => setter((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const add = (text, parent = null) =>
+    update((l) => [...l, { id: newId(), handle: username, mine: true, parent, text, createdAt: Date.now(), likes: 0 }]);
+
+  const row = (c) => {
+    if (c.deleted) {
+      return (
+        <li className="dp-c" key={c.id} data-deleted="true">
+          <p className="dp-c-gone">This comment was deleted.</p>
+        </li>
+      );
+    }
+    const handle = c.mine && username ? username : c.handle;
+    const isLiked = liked.has(c.id);
+    return (
+      <li className="dp-c" key={c.id}>
+        <div className="dp-c-meta">
+          <span className="dp-handle">@{handle}</span>
+          <span className="dp-time">{relTime(c.createdAt)}{c.edited ? " (edited)" : ""}</span>
+        </div>
+        {editing === c.id ? (
+          <CommentBox persistent autoFocus initial={c.text} submitLabel="Save"
+            onSubmit={(t) => { update((l) => l.map((x) => (x.id === c.id ? { ...x, text: t, edited: true } : x))); setEditing(null); }}
+            onCancel={() => setEditing(null)} />
+        ) : (
+          <>
+            <p className="dp-c-text">{withMention(c.text)}</p>
+            <div className="dp-c-acts">
+              <button type="button" className="dp-c-act" aria-pressed={isLiked} aria-label="Like comment"
+                onClick={() => { if (gate("like comments")) flip(setLiked, c.id); }}>
+                <Heart size={15} fill={isLiked ? "currentColor" : "none"} />{c.likes + (isLiked ? 1 : 0)}
+              </button>
+              <button type="button" className="dp-c-act" onClick={() => { if (gate("reply to comments")) setReplyingTo(replyingTo === c.id ? null : c.id); }}>Reply</button>
+              {c.mine && canAct && <button type="button" className="dp-c-act" onClick={() => setEditing(c.id)}>Edit</button>}
+              {c.mine && canAct && <button type="button" className="dp-c-act" onClick={() => setConfirming(c.id)}>Delete</button>}
+            </div>
+          </>
+        )}
+        {confirming === c.id && (
+          <div className="dp-c-confirm" role="alert">
+            Delete this comment?
+            <button type="button" className="dp-btn-s" data-danger
+              onClick={() => { update((l) => l.map((x) => (x.id === c.id ? { ...x, deleted: true, text: "" } : x))); setConfirming(null); }}>Delete</button>
+            <button type="button" className="dp-btn-s" onClick={() => setConfirming(null)}>Cancel</button>
+          </div>
+        )}
+        {replyingTo === c.id && (
+          <CommentBox persistent autoFocus initial={`@${handle} `} submitLabel="Reply"
+            onSubmit={(t) => { add(t, c.id); setReplyingTo(null); }}
+            onCancel={() => setReplyingTo(null)} />
+        )}
+      </li>
+    );
+  };
+
+  return (
+    <section className="dp-cs" id="comments" aria-labelledby="comments-h">
+      <h2 className="dp-cs-h" id="comments-h">{live === 1 ? "1 comment" : `${live} comments`}</h2>
+      {canAct
+        ? <CommentBox placeholder="Add a comment" onSubmit={(t) => add(t)} />
+        : <button type="button" className="dp-signin-c" onClick={onSignIn}>Sign in to comment</button>}
+      {threads.length === 0 && <p className="dp-empty" style={{ padding: "var(--s5) 0" }}>No comments yet. Start the conversation.</p>}
+      <ul className="dp-clist">
+        {threads.map((t) => (
+          <li key={t.id} className="dp-thread">
+            <ul className="dp-one">{row(t.head)}</ul>
+            {t.replies.length > 0 && <ul className="dp-replies">{t.replies.map(row)}</ul>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+// -------------------------------------------------------------- composer ----
+function Composer({ onClose, onPublish }) {
+  const [format, setFormat] = useState("text");
+  const [title, setTitle] = useState("");
+  const [body, setBody] = useState("");
+  const [caption, setCaption] = useState("");
+  const [files, setFiles] = useState([]);
+  const [preview, setPreview] = useState(false);
+  const taRef = useRef(null);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
+  }, [onClose]);
+
+  const accept = format === "image" ? "image/*" : format === "video" ? "video/*" : "image/*,video/*";
+  const valid = format === "text" ? body.trim().length > 0 : files.length > 0;
+
+  function addFiles(list) {
+    const ok = Array.from(list || []).filter((f) =>
+      format === "image" ? f.type.startsWith("image/") : format === "video" ? f.type.startsWith("video/") : /^(image|video)\//.test(f.type));
+    const mapped = ok.map((f) => ({
+      id: `f${++fileCounter}`, type: f.type.startsWith("video/") ? "video" : "image",
+      src: URL.createObjectURL(f), name: f.name,
+    }));
+    if (!mapped.length) return;
+    setFiles((prev) => (format === "carousel" ? [...prev, ...mapped].slice(0, MAX_ITEMS) : mapped.slice(0, 1)));
+  }
+  function move(i, d) {
+    setFiles((prev) => {
+      const j = i + d;
+      if (j < 0 || j >= prev.length) return prev;
+      const c = [...prev];
+      [c[i], c[j]] = [c[j], c[i]];
+      return c;
+    });
+  }
+  function switchFormat(k) { setFormat(k); setFiles([]); setPreview(false); }
+
+  function wrap(before, after = before, ph = "text") {
+    const el = taRef.current;
+    if (!el) return;
+    const s = el.selectionStart, e = el.selectionEnd;
+    const sel = body.slice(s, e) || ph;
+    setBody(body.slice(0, s) + before + sel + after + body.slice(e));
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + before.length, s + before.length + sel.length); });
+  }
+  function quote() {
+    const el = taRef.current;
+    if (!el) return;
+    const s = el.selectionStart;
+    const ls = s === 0 ? 0 : body.lastIndexOf("\n", s - 1) + 1;
+    setBody(body.slice(0, ls) + "> " + body.slice(ls));
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + 2, s + 2); });
+  }
+
+  function publish() {
+    if (!valid) return;
+    onPublish({
+      id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
+      format, title: title.trim() || null, body, caption: caption.trim(),
+      items: files.map((f) => ({ type: f.type, src: f.src })),
+    });
+  }
+
+  const DropIcon = format === "image" ? ImagePlus : format === "video" ? Film : Images;
+  const dropText = format === "image" ? "Choose a photo" : format === "video" ? "Choose a video" : "Add photos and videos";
+  const single = files[0];
+
+  return (
+    <div className="dp-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="dp-sheet" role="dialog" aria-modal="true" aria-label="New post">
+        <div className="dp-sheet-h">
+          <button type="button" className="dp-quiet" onClick={onClose}>Cancel</button>
+          <button type="button" className="dp-primary" disabled={!valid} onClick={publish}>Publish</button>
+        </div>
+        <div className="dp-tabs" role="tablist">
+          {FORMATS.map((f) => (
+            <button key={f.key} type="button" role="tab" className="dp-tab" aria-selected={format === f.key} onClick={() => switchFormat(f.key)}>{f.label}</button>
+          ))}
+        </div>
+
+        <div className="dp-sheet-b">
+          <input className="dp-in-title" placeholder="Title (optional)" aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+
+          {format === "text" && (
+            <div>
+              <div className="dp-tools">
+                <button type="button" aria-label="Bold" onClick={() => wrap("**")}><Bold size={17} /></button>
+                <button type="button" aria-label="Italic" onClick={() => wrap("*")}><Italic size={17} /></button>
+                <button type="button" aria-label="Link" onClick={() => wrap("[", "](https://)", "link text")}><LinkIcon size={17} /></button>
+                <button type="button" aria-label="Quote" onClick={quote}><Quote size={17} /></button>
+                <button type="button" aria-label="Code" onClick={() => wrap("`", "`", "code")}><Code size={17} /></button>
+                <span className="dp-grow" />
+                <div className="dp-modes">
+                  <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Write</button>
+                  <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>
+                </div>
+              </div>
+              {preview
+                ? (body.trim() ? <Markdown source={body} /> : <p className="dp-empty">Nothing to preview yet.</p>)
+                : <textarea ref={taRef} className="dp-in-body" aria-label="Post" placeholder="What's on your mind? Markdown works here." value={body} onChange={(e) => setBody(e.target.value)} />}
+            </div>
+          )}
+
+          {(format === "image" || format === "video") && (
+            single ? (
+              <div style={{ display: "grid", gap: 12 }}>
+                {single.type === "video"
+                  ? <video className="dp-preview" src={single.src} controls playsInline />
+                  : <img className="dp-preview" src={single.src} alt="" />}
+                <div className="dp-inline">
+                  <label>Replace<input type="file" className="dp-hide" accept={accept} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} /></label>
+                  <button type="button" className="dp-quiet" onClick={() => setFiles([])}>Remove</button>
+                </div>
+              </div>
+            ) : (
+              <label className="dp-drop">
+                <input type="file" className="dp-hide" accept={accept} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+                <DropIcon size={22} />
+                <span>{dropText}</span>
+                <small>{format === "image" ? "One photo per post" : "One video per post"}</small>
+              </label>
+            )
+          )}
+
+          {format === "carousel" && (
+            <div>
+              {files.length < MAX_ITEMS && (
+                <label className="dp-drop">
+                  <input type="file" className="dp-hide" accept={accept} multiple onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} />
+                  <DropIcon size={22} />
+                  <span>{dropText}</span>
+                  <small>Select several at once, up to {MAX_ITEMS}</small>
+                </label>
+              )}
+              {files.length > 0 && (
+                <ol className="dp-files" aria-label="Order in the post">
+                  {files.map((f, i) => (
+                    <li className="dp-file" key={f.id}>
+                      <div className="dp-thumb">
+                        {f.type === "video" ? <video src={`${f.src}#t=0.1`} preload="metadata" muted playsInline /> : <img src={f.src} alt="" />}
+                        <span className="dp-idx">{i + 1}</span>
+                      </div>
+                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"}</em></div>
+                      <div className="dp-file-a">
+                        <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
+                        <button type="button" aria-label="Move later" disabled={i === files.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
+                        <button type="button" aria-label="Remove" onClick={() => setFiles(files.filter((x) => x.id !== f.id))}><X size={16} /></button>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          )}
+
+          {format !== "text" && (
+            <input className="dp-in-cap" placeholder="Caption (optional)" aria-label="Caption" value={caption} onChange={(e) => setCaption(e.target.value)} />
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- profile ----
+function Profile({ username, posts, autoplay, setAutoplay, onOpen, onLogout, onWrite }) {
+  return (
+    <div className="dp-row">
+      <div className="dp-main">
+        <div className="dp-prof-h">
+          <div>
+            <h1 className="dp-handle-lg">@{username}</h1>
+            <p className="dp-ink3">{posts.length} {posts.length === 1 ? "post" : "posts"}</p>
+          </div>
+          <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
+        </div>
+        <label className="dp-setting">
+          <span>Play videos automatically when viewing your posts</span>
+          <input type="checkbox" role="switch" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
+          <i className="dp-switch" aria-hidden="true" />
+        </label>
+        {posts.length === 0 ? (
+          <div className="dp-empty">
+            <p>You haven't posted yet.</p>
+            <button type="button" className="dp-textlink" onClick={onWrite}>Write your first post</button>
+          </div>
+        ) : (
+          <div className="dp-grid">
+            {posts.map((p, i) => (
+              <button key={p.id} type="button" className="dp-tile" aria-label={p.title || `Open post ${i + 1}`} onClick={() => onOpen(i)}>
+                {p.format === "text"
+                  ? <span className="dp-tile-text">{p.title || p.body}</span>
+                  : <Thumb item={p.items[0]} />}
+                {p.format === "video" || (p.format === "carousel" && p.items.length > 1) ? (
+                  <span className="dp-badge">{p.format === "video" ? <Play size={16} fill="currentColor" /> : <Images size={16} />}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- viewer ----
+function TapZone({ side, style, onTap }) {
+  const start = useRef(null);
+  return (
+    <div
+      className="dp-zone" data-side={side} style={style}
+      onPointerDown={(e) => { start.current = { x: e.clientX, y: e.clientY, t: Date.now() }; }}
+      onPointerUp={(e) => {
+        const s = start.current;
+        start.current = null;
+        if (!s) return;
+        if (Math.abs(e.clientX - s.x) < 10 && Math.abs(e.clientY - s.y) < 10 && Date.now() - s.t < 500) onTap();
+      }}
+    />
+  );
+}
+
+function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setAutoplay, sound, setSound }) {
+  const post = posts[index];
+  const carousel = post.format === "carousel" && post.items.length > 1;
+  const newer = () => setIndex((i) => Math.max(i - 1, 0));
+  const older = () => setIndex((i) => Math.min(i + 1, posts.length - 1));
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "ArrowLeft") newer();
+      else if (e.key === "ArrowRight") older();
+      else if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  const bands = carousel ? [{ top: 0, height: "22%" }, { bottom: 0, height: "22%" }] : [{ top: 0, bottom: 0 }];
+  const lbl = dayLabel(post.createdAt);
+
+  return (
+    <div className="dp-story" role="dialog" aria-modal="true" aria-label="Your posts">
+      <div className="dp-seg">{posts.map((_, i) => <i key={i} data-on={i <= index} />)}</div>
+      <div className="dp-story-h">
+        <button type="button" className="dp-icon" aria-label="Close" onClick={onClose}><X size={20} /></button>
+        <div className="dp-meta">
+          <span className="dp-handle">@{username}</span>
+          <span className="dp-time">{lbl.main}, {fmtTime(post.createdAt)}</span>
+        </div>
+        <button type="button" className="dp-icon" aria-label={sound ? "Mute videos" : "Unmute videos"} onClick={() => setSound(!sound)}>
+          {sound ? <Volume2 size={19} /> : <VolumeX size={19} />}
+        </button>
+        <button type="button" className="dp-quiet" onClick={() => setAutoplay(!autoplay)}>Autoplay {autoplay ? "on" : "off"}</button>
+      </div>
+
+      <div className="dp-stage">
+        <div className="dp-story-body" key={post.id}>
+          {post.title && <h3 className="dp-title">{post.title}</h3>}
+          {post.format === "text"
+            ? <Markdown source={post.body} />
+            : <div className="dp-mv"><MediaView items={post.items} viewer autoplay={autoplay} sound={sound} /></div>}
+          {post.format !== "text" && post.caption ? <p className="dp-caption">{post.caption}</p> : null}
+        </div>
+        {["left", "right"].flatMap((side) =>
+          bands.map((b, k) => <TapZone key={`${side}${k}`} side={side} style={b} onTap={side === "left" ? newer : older} />))}
+      </div>
+
+      <p className="dp-hint">
+        {carousel ? "Swipe for more. Tap the top or bottom edge to change post." : "Tap the left or right side to move between posts."}
+      </p>
+    </div>
+  );
+}
+
+// ------------------------------------------------------------ sign in ----
+// -------------------------------------------------------- sign-in prompt ----
+// Shown when a guest tries something that needs an account. Stays on the page.
+function GateDialog({ action, onSignIn, onClose }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    ref.current && ref.current.focus();
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="dp-scrim dp-scrim-c" onClick={onClose}>
+      <div className="dp-gate" role="dialog" aria-modal="true" aria-labelledby="gate-h" onClick={(e) => e.stopPropagation()}>
+        <h2 id="gate-h" className="dp-gate-h">Sign in required</h2>
+        <p className="dp-gate-p">You must be signed in to {action}.</p>
+        <div className="dp-gate-bar">
+          <button type="button" className="dp-btn-s" onClick={onClose}>Not now</button>
+          <button type="button" className="dp-btn-s" data-primary ref={ref} onClick={onSignIn}>Sign in</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Shell({ theme, look, children }) {
+  return <div className="dp" data-theme={theme} data-palette={look.palette} data-look={look.look}><style>{CSS}</style>{children}</div>;
+}
+function ThemeButton({ theme, setTheme, className = "" }) {
+  return (
+    <button type="button" className={`dp-icon ${className}`} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+      onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>
+      {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
+    </button>
+  );
+}
+
+function LookPicker({ look, setLook }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  const cur = PALETTES.find((p) => p.id === look.palette) || PALETTES[0];
+  useEffect(() => {
+    if (!open) return;
+    const away = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+  }, [open]);
+  return (
+    <div className="dp-pal" ref={ref}>
+      <button type="button" className="dp-icon" aria-label="Change look" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="dp-sw" aria-hidden="true" style={{ width: 22, height: 22, borderRadius: "50%" }}><i style={{ background: cur.accent }} /></span>
+      </button>
+      {open && (
+        <div className="dp-menu">
+          <h4 className="dp-mh">Look</h4>
+          <div className="dp-opts" role="radiogroup" aria-label="Look">
+            {LOOKS.map((l) => (
+              <button key={l.id} type="button" role="radio" aria-checked={look.look === l.id} onClick={() => setLook({ look: l.id })}>{l.name}</button>
+            ))}
+          </div>
+          <h4 className="dp-mh">Colour</h4>
+          <div role="radiogroup" aria-label="Colour">
+            {PALETTES.map((p) => (
+              <button key={p.id} type="button" role="radio" aria-checked={p.id === look.palette} onClick={() => setLook({ palette: p.id })}>
+                <span className="dp-sw" aria-hidden="true"><i style={{ background: p.bg }} /><i style={{ background: p.ink }} /><i style={{ background: p.accent }} /></span>
+                {p.name}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+function Controls({ theme, setTheme, look, setLook, className = "" }) {
+  return (
+    <div className={`dp-controls ${className}`}>
+      <LookPicker look={look} setLook={setLook} />
+      <ThemeButton theme={theme} setTheme={setTheme} />
+    </div>
+  );
+}
+
+function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
+  return (
+    <Shell theme={theme} look={look}>
+      <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} className="dp-corner" />
+      <main className="dp-auth">
+        <div style={{ display: "grid", gap: 16 }}>
+          <h1>Short posts, in any format.</h1>
+          <p>Write in text, share photos, post video. Reading needs no account. Posting does.</p>
+        </div>
+        <div className="dp-stack">
+          <button type="button" className="dp-oauth" data-solid="true" onClick={() => onLogin("Jane Doe")}>Continue with Google</button>
+          <button type="button" className="dp-textlink" style={{ justifySelf: "start", fontSize: 16, marginTop: 12 }} onClick={onGuest}>Keep reading as a guest</button>
+        </div>
+      </main>
+    </Shell>
+  );
+}
+
+function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm }) {
+  const [handle, setHandle] = useState(suggestion);
+  const [state, setState] = useState("idle"); // idle | checking | ok | taken
+  const timer = useRef(null);
+  const valid = /^[a-z0-9._]{3,30}$/.test(handle);
+
+  useEffect(() => {
+    clearTimeout(timer.current);
+    if (!valid) { setState("idle"); return; }
+    setState("checking");
+    timer.current = setTimeout(() => setState(TAKEN.includes(handle) ? "taken" : "ok"), 450);
+    return () => clearTimeout(timer.current);
+  }, [handle, valid]);
+
+  const status = state === "taken" ? "That handle is taken. Try another."
+    : state === "ok" ? `@${handle} is available.`
+    : state === "checking" ? "Checking…"
+    : "Use 3 to 30 letters, numbers, dots or underscores.";
+
+  return (
+    <Shell theme={theme} look={look}>
+      <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} className="dp-corner" />
+      <main className="dp-auth">
+        <div style={{ display: "grid", gap: 16 }}>
+          <h1>Choose your handle</h1>
+          <p>It appears on every post you write. You can't change it later, and nobody else can take it once it's yours.</p>
+        </div>
+        <div style={{ display: "grid", gap: 12 }}>
+          <div className="dp-handle-in" data-state={state}>
+            <span>@</span>
+            <input aria-label="Handle" value={handle} autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={30}
+              onChange={(e) => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ""))} />
+          </div>
+          <p className="dp-status" data-state={state} role="status">{status}</p>
+        </div>
+        <button type="button" className="dp-primary" disabled={state !== "ok"} onClick={() => onConfirm(handle)}>Continue</button>
+      </main>
+    </Shell>
+  );
+}
+
+// ------------------------------------------------------------------- app ----
+export default function App() {
+  const [theme, setTheme] = useState("light");
+  const [look, setLookState] = useState(DEFAULT_LOOK);
+  const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
+  const [auth, setAuth] = useState(() => (postIdFromPath() ? "guest" : "login")); // login | handle | guest | authed
+  const [username, setUsername] = useState(null);
+  const [suggestion, setSuggestion] = useState("");
+  const [posts, setPosts] = useState(SEED);
+  const [view, setView] = useState(() => (postIdFromPath() ? "post" : "feed")); // feed | profile | post
+  const [postId, setPostId] = useState(postIdFromPath);
+  const [comments, setComments] = useState(SEED_COMMENTS);
+  const [gateMsg, setGateMsg] = useState(null);
+  const [saved, setSaved] = useState(() => new Set());
+  const [story, setStory] = useState(null);
+  const [autoplay, setAutoplay] = useState(true);
+  const [sound, setSound] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const authed = auth === "authed";
+  const guest = auth === "guest";
+
+  useEffect(() => {
+    const onPop = () => {
+      const id = postIdFromPath();
+      setPostId(id);
+      setView(id ? "post" : "feed");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 2600);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  if (auth === "login") {
+    return (
+      <SignIn theme={theme} setTheme={setTheme} look={look} setLook={setLook} onGuest={() => setAuth("guest")}
+        onLogin={(name) => { setSuggestion(name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) || "user"); setAuth("handle"); }} />
+    );
+  }
+  if (auth === "handle") {
+    return <ChooseHandle theme={theme} setTheme={setTheme} look={look} setLook={setLook} suggestion={suggestion} onConfirm={(h) => { setUsername(h); setAuth("authed"); }} />;
+  }
+
+  const goLogin = () => { setGateMsg(null); setAuth("login"); };
+  const gate = (what) => setGateMsg(typeof what === "string" ? what : "do that");
+  const write = () => (authed ? setComposing(true) : gate("write a post"));
+  const logout = () => { setAuth("login"); setUsername(null); setView("feed"); setPostId(null); pushPath("/"); setStory(null); setComposing(false); };
+  const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
+  const goProfile = () => { setView("profile"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
+  const openPost = (id) => { setPostId(String(id)); setView("post"); pushPath(`/p/${id}`); window.scrollTo(0, 0); };
+  const countOf = (id) => (comments[id] || []).filter((c) => !c.deleted).length;
+  const toggleSave = (post) => {
+    const was = saved.has(post.id);
+    setSaved((prev) => { const n = new Set(prev); was ? n.delete(post.id) : n.add(post.id); return n; });
+    setToast(was ? "Removed from saved" : "Saved");
+  };
+  const updateComments = (id) => (fn) => setComments((m) => ({ ...m, [id]: fn(m[id] || []) }));
+  const share = async (post) => {
+    const url = postUrl(post.id);
+    const handle = post.mine && username ? username : post.handle;
+    if (navigator.share) {
+      try { await navigator.share({ title: post.title || `@${handle} on Dispatch`, url }); return; }
+      catch (e) { if (e && e.name === "AbortError") return; }
+    }
+    try { await navigator.clipboard.writeText(url); setToast("Link copied"); }
+    catch { setToast(url); }
+  };
+  const current = view === "post" ? posts.find((p) => String(p.id) === postId && p.status !== "pending_upload") || null : null;
+
+  const groups = groupByDay(posts);
+  const own = posts.filter((p) => p.mine);
+
+  return (
+    <Shell theme={theme} look={look}>
+      <header className="dp-top">
+        <div className="dp-top-in">
+          <button type="button" className="dp-wordmark" onClick={goFeed}>Dispatch</button>
+          <div className="dp-right">
+            <nav className="dp-nav" aria-label="Main">
+              <button type="button" className="dp-link" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
+              <button type="button" className="dp-link" onClick={write}>Write</button>
+              {authed
+                ? <button type="button" className="dp-link" aria-current={view === "profile" ? "page" : undefined} onClick={goProfile}>Profile</button>
+                : <button type="button" className="dp-link" onClick={goLogin}>Sign in</button>}
+            </nav>
+            <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} />
+          </div>
+        </div>
+      </header>
+
+      <main className="dp-wrap">
+        {view === "post" ? (
+          <div className="dp-row">
+            <div className="dp-main">
+              <button type="button" className="dp-back" onClick={goFeed}><ArrowLeft size={16} />Feed</button>
+              {current ? (
+                <>
+                  <PostEntry detail post={current} username={username} canAct={authed} onGate={gate}
+                    commentCount={countOf(current.id)} onOpen={openPost} onShare={share}
+                    saved={saved.has(current.id)} onSave={toggleSave} />
+                  <Comments list={comments[current.id] || []} update={updateComments(current.id)}
+                    username={username} canAct={authed} onGate={gate} onSignIn={goLogin} />
+                </>
+              ) : (
+                <p className="dp-empty">This post isn't available. It may have been deleted.</p>
+              )}
+            </div>
+          </div>
+        ) : view === "feed" || !authed ? (
+          <>
+            {guest && (
+              <div className="dp-row">
+                <p className="dp-main dp-note">
+                  You're reading as a guest. <button type="button" className="dp-textlink" onClick={goLogin}>Sign in</button> to post or like.
+                </p>
+              </div>
+            )}
+            <div className="dp-row">
+              <div className="dp-main">
+                <button type="button" className="dp-prompt" onClick={authed ? write : goLogin}>
+                  {authed ? "What's on your mind?" : "Sign in to write a post"}
+                </button>
+              </div>
+            </div>
+            {groups.map((g) => (
+              <section className="dp-day" key={g.key}>
+                <div className="dp-daylabel"><b>{g.label.main}</b><span>{g.label.sub}</span></div>
+                <div className="dp-posts">
+                  {g.posts.map((p) => <PostEntry key={p.id} post={p} username={username} canAct={authed} onGate={gate}
+                    commentCount={countOf(p.id)} onOpen={openPost} onShare={share}
+                    saved={saved.has(p.id)} onSave={toggleSave} />)}
+                </div>
+              </section>
+            ))}
+            {groups.length === 0 && (
+              <div className="dp-row"><p className="dp-main dp-empty">No posts yet.</p></div>
+            )}
+          </>
+        ) : (
+          <Profile username={username} posts={own} autoplay={autoplay} setAutoplay={setAutoplay}
+            onOpen={(i) => setStory(i)} onLogout={logout} onWrite={write} />
+        )}
+      </main>
+
+      <nav className="dp-bottom" aria-label="Main">
+        <button type="button" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
+        <button type="button" onClick={write}>Write</button>
+        {authed
+          ? <button type="button" aria-current={view === "profile" ? "page" : undefined} onClick={goProfile}>Profile</button>
+          : <button type="button" onClick={goLogin}>Sign in</button>}
+      </nav>
+
+      {composing && (
+        <Composer onClose={() => setComposing(false)}
+          onPublish={(p) => {
+            const pending = p.format !== "text"; // text has no files to upload
+            setPosts((ps) => [{ ...p, status: pending ? "pending_upload" : "posted" }, ...ps]);
+            setComposing(false); setView("feed"); window.scrollTo(0, 0);
+            if (pending) {
+              setToast("Uploading");
+              setTimeout(() => { setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, status: "posted" } : x))); setToast("Published"); }, 3000);
+            } else setToast("Published");
+          }} />
+      )}
+      {story !== null && own[story] && (
+        <StoryViewer posts={own} index={story} setIndex={setStory} onClose={() => setStory(null)}
+          username={username} autoplay={autoplay} setAutoplay={setAutoplay} sound={sound} setSound={setSound} />
+      )}
+      {gateMsg && <GateDialog action={gateMsg} onSignIn={goLogin} onClose={() => setGateMsg(null)} />}
+      {toast && <div className="dp-toast" role="status">{toast}</div>}
+    </Shell>
+  );
+}
