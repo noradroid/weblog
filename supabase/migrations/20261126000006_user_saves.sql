@@ -58,7 +58,7 @@ create policy user_saves_insert on public.user_saves
   for insert to authenticated
   with check (
     user_id = (select auth.uid())
-    and exists (select 1 from public.posts p where p.id = user_saves.post_id and p.status = 'posted')
+    and exists (select 1 from public.posts p where p.id = user_saves.post_id and p.status = 'posted' and p.deleted_at is null)
   );
 create policy user_saves_update on public.user_saves
   for update to authenticated

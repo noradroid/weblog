@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 
 /*
-  Dispatch.
+  strayblog.
 
   The feed is a log: posts are grouped by day, with no cards or pills.
   Two looks (Journal: centred, airy, Literata. Zine: day in the left margin,
@@ -331,7 +331,7 @@ const CLIPS = [
   "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
   "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/rabbit320.mp4",
 ];
-const TAKEN = ["admin", "root", "dispatch", "support", "marlowe", "nightwire"];
+const TAKEN = ["admin", "root", "strayblog", "support", "marlowe", "nightwire"];
 
 const SEED = [
   { id: 8, mine: true, handle: "marlowe", format: "carousel", createdAt: ago(5),
@@ -1320,7 +1320,7 @@ export default function App() {
     const url = postUrl(post.id);
     const handle = post.mine && username ? username : post.handle;
     if (navigator.share) {
-      try { await navigator.share({ title: post.title || `@${handle} on Dispatch`, url }); return; }
+      try { await navigator.share({ title: post.title || `@${handle} on strayblog`, url }); return; }
       catch (e) { if (e && e.name === "AbortError") return; }
     }
     try { await navigator.clipboard.writeText(url); setToast("Link copied"); }
@@ -1335,7 +1335,7 @@ export default function App() {
     <Shell theme={theme} look={look}>
       <header className="dp-top">
         <div className="dp-top-in">
-          <button type="button" className="dp-wordmark" onClick={goFeed}>Dispatch</button>
+          <button type="button" className="dp-wordmark" onClick={goFeed}>strayblog</button>
           <div className="dp-right">
             <nav className="dp-nav" aria-label="Main">
               <button type="button" className="dp-link" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>

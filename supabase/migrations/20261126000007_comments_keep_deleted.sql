@@ -24,7 +24,7 @@ begin
      set deleted_at = now(), comment = ''
    where id = p_comment_id and user_id = (select auth.uid()) and deleted_at is null;
   if not found then
-    raise exception 'comment not found' using errcode = 'P0002';
+    raise exception 'comment not found' using errcode = 'PT404';
   end if;
 end;
 $$;

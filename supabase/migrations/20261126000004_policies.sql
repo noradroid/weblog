@@ -58,6 +58,7 @@ create policy post_media_select on public.post_media
   for select to anon, authenticated
   using (
     deleted_at is null
+    and replaces_media_id is null   -- a swapped-in file stays hidden until the post edit is committed
     and exists (select 1 from public.posts p where p.id = post_media.post_id)
   );
 
@@ -96,7 +97,7 @@ create policy comments_insert on public.comments
   for insert to authenticated
   with check (
     user_id = (select auth.uid())
-    and exists (select 1 from public.posts p where p.id = comments.post_id and p.status = 'posted')
+    and exists (select 1 from public.posts p where p.id = comments.post_id and p.status = 'posted' and p.deleted_at is null)
     and (
       parent_comment_id is null
       or public.is_live_comment_on_post(parent_comment_id, post_id)
@@ -109,7 +110,10 @@ create policy comments_update_own on public.comments
   with check (user_id = (select auth.uid()));
 
 -- likes: you can only see and change your own. Totals come from post_stats / comments.like_count.
-grant select, insert, delete on public.post_user_likes, public.comment_user_likes to authenticated;
+grant select, delete on public.post_user_likes, public.comment_user_likes to authenticated;
+-- created_at is set by the database, never by the client.
+grant insert (post_id, user_id) on public.post_user_likes to authenticated;
+grant insert (comment_id, user_id) on public.comment_user_likes to authenticated;
 
 create policy post_user_likes_select on public.post_user_likes
   for select to authenticated using (user_id = (select auth.uid()));
@@ -117,7 +121,7 @@ create policy post_user_likes_insert on public.post_user_likes
   for insert to authenticated
   with check (
     user_id = (select auth.uid())
-    and exists (select 1 from public.posts p where p.id = post_user_likes.post_id and p.status = 'posted')
+    and exists (select 1 from public.posts p where p.id = post_user_likes.post_id and p.status = 'posted' and p.deleted_at is null)
   );
 create policy post_user_likes_delete on public.post_user_likes
   for delete to authenticated using (user_id = (select auth.uid()));
@@ -128,14 +132,15 @@ create policy comment_user_likes_insert on public.comment_user_likes
   for insert to authenticated
   with check (
     user_id = (select auth.uid())
-    and exists (select 1 from public.comments c where c.id = comment_user_likes.comment_id)
+    and exists (select 1 from public.comments c where c.id = comment_user_likes.comment_id and c.deleted_at is null)
   );
 create policy comment_user_likes_delete on public.comment_user_likes
   for delete to authenticated using (user_id = (select auth.uid()));
 
 -- user_connections: follows are public, other relationships only visible to user A.
 grant select on public.user_connections to anon, authenticated;
-grant insert, delete on public.user_connections to authenticated;
+grant delete on public.user_connections to authenticated;
+grant insert (user_a_id, user_b_id, relationship) on public.user_connections to authenticated;
 
 create policy user_connections_select on public.user_connections
   for select to anon, authenticated

@@ -50,13 +50,19 @@ create table public.post_media (
   uploaded_at      timestamptz,     -- null = still uploading
   deleted_at       timestamptz,
   purged_at        timestamptz,     -- R2 objects removed
+  replaces_media_id uuid references public.post_media (id),  -- set while a swapped-in file waits for the post edit to be committed
 
   constraint post_media_object_key_key  unique (object_key),
   constraint post_media_preview_key_key unique (preview_key),
-  constraint post_media_post_sequence_key unique (post_id, sequence),
   constraint post_media_sequence_range check (sequence between 1 and 10),
   constraint post_media_size_positive check (size_bytes > 0)
 );
+
+-- One live file per slot. A pending replacement shares its slot with the file it replaces until commit.
+create unique index post_media_post_sequence_key on public.post_media (post_id, sequence)
+  where deleted_at is null and replaces_media_id is null;
+create unique index post_media_replaces_key on public.post_media (replaces_media_id)
+  where replaces_media_id is not null and deleted_at is null;
 
 create index post_media_purge_idx on public.post_media (deleted_at)
   where deleted_at is not null and purged_at is null;
@@ -83,6 +89,34 @@ $$;
 create trigger posts_set_updated_at
   before update of title, content, caption on public.posts
   for each row execute function public.set_updated_at();
+
+-- Daily post limit: 4 posts per user per calendar day in Singapore time (GMT+8), all post types.
+-- Deleted posts still count (soft delete keeps the row). Security definer so RLS cannot hide
+-- the user's deleted posts from the count. The advisory lock stops two parallel inserts from
+-- both slipping under the limit.
+create function public.posts_enforce_daily_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_daily_limit constant integer := 4;
+begin
+  perform pg_advisory_xact_lock(hashtext('posts_daily:' || new.user_id::text));
+  if (select count(*) from public.posts
+       where user_id = new.user_id
+         and created_at >= date_trunc('day', now() at time zone 'Asia/Singapore') at time zone 'Asia/Singapore'
+     ) >= c_daily_limit then
+    raise exception 'daily post limit reached' using errcode = 'PT429';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger posts_enforce_daily_limit
+  before insert on public.posts
+  for each row execute function public.posts_enforce_daily_limit();
 
 -- Every post gets a stats row.
 create function public.posts_create_stats()
@@ -117,7 +151,7 @@ begin
   elsif new.deleted_at is null and old.deleted_at is not null then
     update public.post_media
        set deleted_at = null
-     where post_id = new.id and deleted_at is not null and purged_at is null;
+     where post_id = new.id and deleted_at = old.deleted_at and purged_at is null;
   end if;
   return new;
 end;
@@ -126,3 +160,33 @@ $$;
 create trigger posts_sync_media_deleted
   after update of deleted_at on public.posts
   for each row execute function public.posts_sync_media_deleted();
+
+-- Daily upload limit: 40 media files per user per calendar day in Singapore time (GMT+8).
+-- Every row counts: carousel items, retries that create new rows, replacements, deleted files.
+create function public.post_media_enforce_daily_limit()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_daily_limit constant integer := 40;
+  v_user_id uuid;
+begin
+  select user_id into v_user_id from public.posts where id = new.post_id;
+  perform pg_advisory_xact_lock(hashtext('media_daily:' || v_user_id::text));
+  if (select count(*)
+        from public.post_media m
+        join public.posts p on p.id = m.post_id
+       where p.user_id = v_user_id
+         and m.created_at >= date_trunc('day', now() at time zone 'Asia/Singapore') at time zone 'Asia/Singapore'
+     ) >= c_daily_limit then
+    raise exception 'daily upload limit reached' using errcode = 'PT429';
+  end if;
+  return new;
+end;
+$$;
+
+create trigger post_media_enforce_daily_limit
+  before insert on public.post_media
+  for each row execute function public.post_media_enforce_daily_limit();

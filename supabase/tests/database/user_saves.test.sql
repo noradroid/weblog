@@ -1,6 +1,6 @@
 -- Saves and save folders
 begin;
-select plan(22);
+select plan(23);
 
 -- test helpers (rolled back with the rest of the transaction)
 create schema tests;
@@ -38,6 +38,9 @@ insert into public.posts (id, user_id, type, status, caption) values
 insert into public.save_folders (id, user_id, name) values
   ('30000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'alice folder');
 
+insert into public.posts (id, user_id, type, status, content, deleted_at) values
+  ('10000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000001', 'text', 'posted', 'D', now());
+
 -- folders
 select tests.act_as('00000000-0000-0000-0000-000000000002');
 select lives_ok($$insert into public.save_folders (user_id, name) values ('00000000-0000-0000-0000-000000000002', 'recipes')$$, 'user can create a folder');
@@ -60,6 +63,7 @@ select lives_ok($$insert into public.user_saves (user_id, post_id) values ('0000
 select throws_ok($$insert into public.user_saves (user_id, post_id) values ('00000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001')$$, '23505', null, 'a post is saved once per user');
 select throws_ok($$insert into public.user_saves (user_id, post_id) values ('00000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000009')$$, '42501', null, 'cannot save a pending post');
 select throws_ok($$insert into public.user_saves (user_id, post_id) values ('00000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001')$$, '42501', null, 'cannot save as someone else');
+select throws_ok($$insert into public.user_saves (user_id, post_id) values ('00000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000008')$$, '42501', null, 'cannot save a deleted post');
 select lives_ok($$update public.user_saves set save_folder_id = (select id from public.save_folders where name = 'cooking')$$, 'user can move a save into their folder');
 select throws_ok($$update public.user_saves set save_folder_id = '30000000-0000-0000-0000-000000000001'$$, '23503', null, 'cannot file a save into someone else''s folder');
 select throws_ok($$update public.user_saves set post_id = '10000000-0000-0000-0000-000000000009'$$, '42501', null, 'only the folder can be changed');

@@ -1,6 +1,6 @@
 -- Likes, comments, counters, connections
 begin;
-select plan(52);
+select plan(58);
 
 -- test helpers (rolled back with the rest of the transaction)
 create schema tests;
@@ -44,6 +44,9 @@ insert into public.comments (id, post_id, parent_comment_id, user_id, comment) v
   ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'reply'),
   ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000002', null, '00000000-0000-0000-0000-000000000003', 'on Q');
 
+insert into public.posts (id, user_id, type, status, content, deleted_at) values
+  ('10000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000001', 'text', 'posted', 'D', now());
+
 -- post likes
 select tests.act_as('00000000-0000-0000-0000-000000000002');
 select lives_ok($$insert into public.post_user_likes (post_id, user_id) values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002')$$, 'user can like a post');
@@ -53,6 +56,12 @@ select throws_ok($$insert into public.post_user_likes (post_id, user_id) values 
   '42501', null, 'cannot like as someone else');
 select throws_ok($$insert into public.post_user_likes (post_id, user_id) values ('10000000-0000-0000-0000-000000000009', '00000000-0000-0000-0000-000000000002')$$,
   '42501', null, 'cannot like a pending post');
+select throws_ok($$insert into public.post_user_likes (post_id, user_id) values ('10000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000002')$$,
+  '42501', null, 'cannot like a deleted post');
+select throws_ok($$insert into public.post_user_likes (post_id, user_id, created_at) values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', now() - interval '1 year')$$,
+  '42501', null, 'clients cannot set created_at on likes');
+select throws_ok($$insert into public.comments (post_id, user_id, comment) values ('10000000-0000-0000-0000-000000000008', '00000000-0000-0000-0000-000000000002', 'x')$$,
+  '42501', null, 'cannot comment on a deleted post');
 select is((select like_count from public.post_stats where post_id = '10000000-0000-0000-0000-000000000001'), 1, 'like_count incremented');
 select tests.act_as('00000000-0000-0000-0000-000000000003');
 select lives_ok($$insert into public.post_user_likes (post_id, user_id) values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003')$$, 'second user likes');
@@ -94,7 +103,7 @@ select lives_ok($$update public.comments set comment = 'hijack' where id = '2000
 select tests.reset();
 select is((select comment from public.comments where id = '20000000-0000-0000-0000-000000000001'), 'really nice', 'others cannot edit a comment');
 select tests.act_as('00000000-0000-0000-0000-000000000003');
-select throws_ok($$select public.delete_comment('20000000-0000-0000-0000-000000000001')$$, 'P0002', 'comment not found', 'others cannot delete a comment');
+select throws_ok($$select public.delete_comment('20000000-0000-0000-0000-000000000001')$$, 'PT404', 'comment not found', 'others cannot delete a comment');
 
 -- comment likes
 select lives_ok($$insert into public.comment_user_likes (comment_id, user_id) values ('20000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003')$$, 'user can like a comment');
@@ -116,7 +125,9 @@ select is((select comment from public.comments where id = '20000000-0000-0000-00
 select tests.act_as('00000000-0000-0000-0000-000000000003');
 select throws_ok($$insert into public.comments (post_id, parent_comment_id, user_id, comment) values ('10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'late reply')$$, '42501', null, 'cannot reply to a deleted comment');
 select tests.act_as('00000000-0000-0000-0000-000000000002');
-select throws_ok($$select public.delete_comment('20000000-0000-0000-0000-000000000001')$$, 'P0002', 'comment not found', 'deleting twice is rejected');
+select throws_ok($$select public.delete_comment('20000000-0000-0000-0000-000000000001')$$, 'PT404', 'comment not found', 'deleting twice is rejected');
+select tests.act_as('00000000-0000-0000-0000-000000000003');
+select throws_ok($$insert into public.comment_user_likes (comment_id, user_id) values ('20000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003')$$, '42501', null, 'cannot like a deleted comment');
 select tests.as_anon();
 select throws_ok($$insert into public.comments (post_id, user_id, comment) values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'x')$$, '42501', null, 'anon cannot comment');
 select tests.reset();
@@ -127,6 +138,7 @@ select tests.act_as('00000000-0000-0000-0000-000000000001');
 select lives_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'follows')$$, 'user can follow');
 select lives_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'blocks')$$, 'other relationship strings are accepted');
 select throws_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'follows')$$, '23514', null, 'cannot follow yourself');
+select throws_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship, created_at) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'follows', now() - interval '1 year')$$, '42501', null, 'clients cannot set created_at on connections');
 select throws_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'follows')$$, '23505', null, 'duplicate follow rejected');
 select tests.act_as('00000000-0000-0000-0000-000000000002');
 select throws_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'follows')$$, '42501', null, 'cannot create a connection as someone else');
@@ -140,6 +152,8 @@ select tests.act_as('00000000-0000-0000-0000-000000000001');
 select is((select count(*)::int from public.user_connections), 2, 'owner sees all own connections');
 select lives_ok($$delete from public.user_connections where relationship = 'follows'$$, 'unfollow works');
 select is((select count(*)::int from public.user_connections), 1, 'unfollow removes the row');
+select tests.reset();
+select ok((select bool_and(created_at > now() - interval '1 hour') from public.user_connections), 'connections record created_at');
 select tests.reset();
 
 select * from finish();

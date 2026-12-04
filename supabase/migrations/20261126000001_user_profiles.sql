@@ -12,7 +12,7 @@ create table public.user_profiles (
   constraint user_profiles_username_reserved check (
     username <> all (array[
       'admin', 'administrator', 'root', 'system', 'support', 'help', 'staff', 'moderator', 'mod',
-      'dispatch', 'official', 'api', 'www', 'app', 'login', 'logout', 'signin', 'signup',
+      'strayblog', 'official', 'api', 'www', 'app', 'login', 'logout', 'signin', 'signup',
       'settings', 'about', 'terms', 'privacy', 'null', 'undefined', 'me', 'user', 'users'
     ])
   )

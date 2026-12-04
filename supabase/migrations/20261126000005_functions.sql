@@ -2,6 +2,85 @@
 -- Service-role only: called by the Vercel functions with the service key.
 -- User-callable: delete_post, delete_comment.
 
+-- add_media_item: validate one media item and insert its row with server-generated keys.
+-- Used by prepare_post (new posts) and replace_media (swapping a file in a posted post).
+create function public.add_media_item(
+  p_user_id  uuid,
+  p_post_id  uuid,
+  p_post_type text,
+  p_item     jsonb,
+  p_sequence integer,
+  p_replaces uuid
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  c_max_image constant bigint := 10 * 1024 * 1024;
+  c_max_video constant bigint := 100 * 1024 * 1024;
+  v_kind     text := p_item ->> 'kind';
+  v_mime     text := p_item ->> 'mime_type';
+  v_size     bigint := (p_item ->> 'size_bytes')::bigint;
+  v_ext      text;
+  v_media_id uuid := gen_random_uuid();
+  v_base     text;
+begin
+  if v_kind is null or v_kind not in ('image', 'video') then
+    raise exception 'invalid media kind at position %', p_sequence using errcode = '22023';
+  end if;
+  if p_post_type = 'photo' and v_kind <> 'image' then
+    raise exception 'photo post needs an image' using errcode = '22023';
+  end if;
+  if p_post_type = 'video' and v_kind <> 'video' then
+    raise exception 'video post needs a video' using errcode = '22023';
+  end if;
+
+  v_ext := case v_mime
+    when 'image/jpeg'      then 'jpg'
+    when 'image/png'       then 'png'
+    when 'image/webp'      then 'webp'
+    when 'video/mp4'       then 'mp4'
+    when 'video/webm'      then 'webm'
+    when 'video/quicktime' then 'mov'
+  end;
+  if v_ext is null then
+    raise exception 'unsupported mime type: %', v_mime using errcode = '22023';
+  end if;
+  if split_part(v_mime, '/', 1) <> v_kind then
+    raise exception 'mime type % does not match kind %', v_mime, v_kind using errcode = '22023';
+  end if;
+
+  if v_size is null or v_size <= 0
+     or (v_kind = 'image' and v_size > c_max_image)
+     or (v_kind = 'video' and v_size > c_max_video) then
+    raise exception 'invalid size at position %', p_sequence using errcode = '22023';
+  end if;
+
+  v_base := 'u/' || p_user_id || '/' || p_post_id || '/' || v_media_id;
+
+  insert into public.post_media (
+    id, post_id, kind, object_key, preview_key, file_name, file_hash, mime_type,
+    size_bytes, width, height, duration_seconds, sequence, replaces_media_id
+  ) values (
+    v_media_id, p_post_id, v_kind, v_base || '.' || v_ext, v_base || '_preview.webp',
+    p_item ->> 'file_name', p_item ->> 'file_hash', v_mime, v_size,
+    (p_item ->> 'width')::integer, (p_item ->> 'height')::integer,
+    (p_item ->> 'duration_seconds')::numeric, p_sequence, p_replaces
+  );
+
+  return jsonb_build_object(
+    'id', v_media_id,
+    'sequence', p_sequence,
+    'kind', v_kind,
+    'mime_type', v_mime,
+    'object_key', v_base || '.' || v_ext,
+    'preview_key', v_base || '_preview.webp'
+  );
+end;
+$$;
+
 -- prepare_post: create a pending_upload post with its media rows and server-generated keys.
 -- p_media: [{kind, mime_type, size_bytes, width, height, duration_seconds, file_name, file_hash}, ...]
 create function public.prepare_post(
@@ -17,19 +96,10 @@ security definer
 set search_path = ''
 as $$
 declare
-  c_max_image constant bigint := 10 * 1024 * 1024;
-  c_max_video constant bigint := 100 * 1024 * 1024;
-  c_daily_limit constant integer := 100;
   v_post_id uuid := gen_random_uuid();
   v_count   integer;
   v_item    jsonb;
   v_idx     integer := 0;
-  v_kind    text;
-  v_mime    text;
-  v_size    bigint;
-  v_ext     text;
-  v_media_id uuid;
-  v_base    text;
   v_result  jsonb := '[]'::jsonb;
 begin
   if p_type not in ('photo', 'video', 'carousel') then
@@ -40,10 +110,7 @@ begin
     raise exception 'user has no profile' using errcode = '42501';
   end if;
 
-  if (select count(*) from public.posts
-       where user_id = p_user_id and created_at > now() - interval '24 hours') >= c_daily_limit then
-    raise exception 'daily post limit reached' using errcode = '54000';
-  end if;
+  -- The daily post limit is enforced by a trigger on public.posts.
 
   if p_media is null or jsonb_typeof(p_media) <> 'array' then
     raise exception 'media must be an array' using errcode = '22023';
@@ -61,70 +128,41 @@ begin
   values (v_post_id, p_user_id, p_type, 'pending_upload', p_title, p_caption);
 
   for v_item in select * from jsonb_array_elements(p_media) loop
-    v_idx   := v_idx + 1;
-    v_kind  := v_item ->> 'kind';
-    v_mime  := v_item ->> 'mime_type';
-    v_size  := (v_item ->> 'size_bytes')::bigint;
-
-    if v_kind is null or v_kind not in ('image', 'video') then
-      raise exception 'invalid media kind at position %', v_idx using errcode = '22023';
-    end if;
-    if p_type = 'photo' and v_kind <> 'image' then
-      raise exception 'photo post needs an image' using errcode = '22023';
-    end if;
-    if p_type = 'video' and v_kind <> 'video' then
-      raise exception 'video post needs a video' using errcode = '22023';
-    end if;
-
-    v_ext := case v_mime
-      when 'image/jpeg'      then 'jpg'
-      when 'image/png'       then 'png'
-      when 'image/webp'      then 'webp'
-      when 'video/mp4'       then 'mp4'
-      when 'video/webm'      then 'webm'
-      when 'video/quicktime' then 'mov'
-    end;
-    if v_ext is null then
-      raise exception 'unsupported mime type: %', v_mime using errcode = '22023';
-    end if;
-    if split_part(v_mime, '/', 1) <> v_kind then
-      raise exception 'mime type % does not match kind %', v_mime, v_kind using errcode = '22023';
-    end if;
-
-    if v_size is null or v_size <= 0
-       or (v_kind = 'image' and v_size > c_max_image)
-       or (v_kind = 'video' and v_size > c_max_video) then
-      raise exception 'invalid size at position %', v_idx using errcode = '22023';
-    end if;
-
-    v_media_id := gen_random_uuid();
-    v_base := 'u/' || p_user_id || '/' || v_post_id || '/' || v_media_id;
-
-    insert into public.post_media (
-      id, post_id, kind, object_key, preview_key, file_name, file_hash, mime_type,
-      size_bytes, width, height, duration_seconds, sequence
-    ) values (
-      v_media_id, v_post_id, v_kind, v_base || '.' || v_ext, v_base || '_preview.webp',
-      v_item ->> 'file_name', v_item ->> 'file_hash', v_mime, v_size,
-      (v_item ->> 'width')::integer, (v_item ->> 'height')::integer,
-      (v_item ->> 'duration_seconds')::numeric, v_idx
-    );
-
-    v_result := v_result || jsonb_build_object(
-      'id', v_media_id,
-      'sequence', v_idx,
-      'kind', v_kind,
-      'mime_type', v_mime,
-      'object_key', v_base || '.' || v_ext,
-      'preview_key', v_base || '_preview.webp'
-    );
+    v_idx := v_idx + 1;
+    v_result := v_result || public.add_media_item(p_user_id, v_post_id, p_type, v_item, v_idx, null);
   end loop;
 
   return jsonb_build_object('post_id', v_post_id, 'media', v_result);
 end;
 $$;
 
--- finalize_post: the uploads are verified (R2 HEAD, done by the caller). Publish the post.
+-- confirm_media: mark one media item as uploaded. The caller has already verified the object
+-- (R2 HEAD, size check). Called per item as each upload completes, so a retry only needs the
+-- items that are still missing. Safe to call twice.
+create function public.confirm_media(p_user_id uuid, p_media_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_post_id uuid;
+begin
+  select m.post_id into v_post_id
+    from public.post_media m
+    join public.posts p on p.id = m.post_id
+   where m.id = p_media_id and p.user_id = p_user_id
+     and p.deleted_at is null and m.deleted_at is null;
+
+  if not found then
+    raise exception 'media not found' using errcode = 'PT404';
+  end if;
+
+  update public.post_media set uploaded_at = coalesce(uploaded_at, now()) where id = p_media_id;
+end;
+$$;
+
+-- finalize_post: publish the post once every media item has been confirmed.
 -- Safe to call twice.
 create function public.finalize_post(p_user_id uuid, p_post_id uuid)
 returns void
@@ -141,21 +179,129 @@ begin
    for update;
 
   if not found then
-    raise exception 'post not found' using errcode = 'P0002';
+    raise exception 'post not found' using errcode = 'PT404';
   end if;
   if v_status = 'posted' then
     return;
   end if;
 
-  update public.post_media
-     set uploaded_at = coalesce(uploaded_at, now())
-   where post_id = p_post_id and deleted_at is null;
+  if exists (select 1 from public.post_media
+              where post_id = p_post_id and deleted_at is null and uploaded_at is null) then
+    raise exception 'media not uploaded' using errcode = 'PT409';
+  end if;
 
   update public.posts set status = 'posted' where id = p_post_id;
 end;
 $$;
 
--- cleanup_stale_drafts: soft-delete posts that never finished uploading.
+-- replace_media: swap one file of a posted post for another. Creates a hidden pending row in the
+-- same slot and returns its key. The old file stays live until commit_post_media.
+-- A second swap of the same slot discards the previous pending one.
+create function public.replace_media(p_user_id uuid, p_media_id uuid, p_item jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_post_id uuid;
+  v_type    text;
+  v_seq     smallint;
+begin
+  select m.post_id, p.type, m.sequence into v_post_id, v_type, v_seq
+    from public.post_media m
+    join public.posts p on p.id = m.post_id
+   where m.id = p_media_id and p.user_id = p_user_id and p.status = 'posted'
+     and p.deleted_at is null and m.deleted_at is null and m.replaces_media_id is null
+   for update of p;
+
+  if not found then
+    raise exception 'media not found' using errcode = 'PT404';
+  end if;
+
+  update public.post_media set deleted_at = now()
+   where replaces_media_id = p_media_id and deleted_at is null;
+
+  return public.add_media_item(p_user_id, v_post_id, v_type, p_item, v_seq, p_media_id);
+end;
+$$;
+
+-- commit_post_media: called when the user submits the post edit. Every pending replacement must be
+-- confirmed. The old files are soft-deleted and returned, so the caller can remove them from the
+-- bucket right away and call mark_media_purged. The purge job picks up anything missed.
+-- Safe to call twice.
+create function public.commit_post_media(p_user_id uuid, p_post_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_replaced jsonb;
+begin
+  perform 1 from public.posts
+   where id = p_post_id and user_id = p_user_id and deleted_at is null
+   for update;
+  if not found then
+    raise exception 'post not found' using errcode = 'PT404';
+  end if;
+
+  if exists (select 1 from public.post_media
+              where post_id = p_post_id and replaces_media_id is not null
+                and deleted_at is null and uploaded_at is null) then
+    raise exception 'media not uploaded' using errcode = 'PT409';
+  end if;
+
+  with swapped as (
+    update public.post_media old
+       set deleted_at = now()
+      from public.post_media new
+     where new.post_id = p_post_id and new.replaces_media_id = old.id
+       and new.deleted_at is null
+    returning old.id, old.object_key, old.preview_key
+  ), cleared as (
+    update public.post_media
+       set replaces_media_id = null
+     where post_id = p_post_id and replaces_media_id is not null and deleted_at is null
+    returning id
+  )
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'object_key', s.object_key, 'preview_key', s.preview_key)), '[]'::jsonb)
+    into v_replaced
+    from swapped s;
+
+  return v_replaced;
+end;
+$$;
+
+-- discard_pending_post: the user abandons a post that never finished uploading. Soft-deletes the post
+-- (the trigger flags its media deleted) and returns every file not yet removed from the bucket, so the
+-- caller deletes the objects right away and then calls mark_media_purged. Safe to call twice: it keeps
+-- returning the files until they are marked purged.
+create function public.discard_pending_post(p_user_id uuid, p_post_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform 1 from public.posts
+   where id = p_post_id and user_id = p_user_id and status = 'pending_upload'
+   for update;
+  if not found then
+    raise exception 'post not found' using errcode = 'PT404';
+  end if;
+
+  update public.posts set deleted_at = now() where id = p_post_id and deleted_at is null;
+
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('id', m.id, 'object_key', m.object_key, 'preview_key', m.preview_key) order by m.sequence)
+      from public.post_media m
+     where m.post_id = p_post_id and m.purged_at is null
+  ), '[]'::jsonb);
+end;
+$$;
+
+-- cleanup_stale_drafts: soft-delete posts that never finished uploading, and abandoned file swaps.
 -- Their media rows follow via trigger and get purged by the purge job.
 create function public.cleanup_stale_drafts(p_older_than interval default interval '1 day')
 returns integer
@@ -172,6 +318,13 @@ begin
      and deleted_at is null
      and created_at < now() - p_older_than;
   get diagnostics v_count = row_count;
+
+  -- Swapped-in files whose post edit was never committed.
+  update public.post_media
+     set deleted_at = now()
+   where replaces_media_id is not null and deleted_at is null
+     and created_at < now() - p_older_than;
+
   return v_count;
 end;
 $$;
@@ -225,7 +378,7 @@ begin
      set deleted_at = now()
    where id = p_post_id and user_id = (select auth.uid()) and deleted_at is null;
   if not found then
-    raise exception 'post not found' using errcode = 'P0002';
+    raise exception 'post not found' using errcode = 'PT404';
   end if;
 end;
 $$;
@@ -241,7 +394,7 @@ begin
      set deleted_at = now()
    where id = p_comment_id and user_id = (select auth.uid()) and deleted_at is null;
   if not found then
-    raise exception 'comment not found' using errcode = 'P0002';
+    raise exception 'comment not found' using errcode = 'PT404';
   end if;
 end;
 $$;
@@ -251,6 +404,10 @@ revoke execute on all functions in schema public from public, anon, authenticate
 
 grant execute on function
   public.prepare_post(uuid, text, text, text, jsonb),
+  public.confirm_media(uuid, uuid),
+  public.replace_media(uuid, uuid, jsonb),
+  public.commit_post_media(uuid, uuid),
+  public.discard_pending_post(uuid, uuid),
   public.finalize_post(uuid, uuid),
   public.cleanup_stale_drafts(interval),
   public.list_purgeable_media(interval, integer),
