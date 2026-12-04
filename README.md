@@ -49,8 +49,8 @@ Everything the database needs, as code. No dashboard clicks for the schema.
 ```
 supabase/
   config.jsonc        local config + Google sign-in + session limits
-  migrations/         7 files: profiles, posts/media, social, RLS, functions, saves, comments
-  tests/database/     pgTAP tests (207 checks)
+  migrations/         7 files: profiles, posts/media/tags, social/friends/tag subscriptions, RLS, functions, saves, comments
+  tests/database/     pgTAP tests (269 checks)
 ```
 
 ### Local
@@ -75,8 +75,8 @@ supabase db reset        # re-run all migrations + seed
 
 | Caller | Allowed |
 |---|---|
-| anon | read profiles, posted posts, media, stats, comments (deleted ones are blank), follows |
-| authenticated | create own profile once; insert text posts; edit title/content/caption; comment; like; save (private) and organise saves in folders; follow; `delete_post`, `delete_comment` |
+| anon | read profiles, posted posts, media, stats, tags, comments (deleted ones are blank), follows, friends |
+| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; never changes); insert text posts; edit title/content/caption; comment; like; save (private) and organise saves in folders; follow; subscribe to tags (private); set tags on own posts; `delete_post`, `delete_comment` |
 | service_role (Vercel functions) | `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post`, `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
 
 Allowed values for `type`, `status`, `kind` and `relationship` are plain text, checked in code (`prepare_post` checks type, kind and mime).
@@ -88,6 +88,13 @@ Photo, video and carousel posts can only be created through `prepare_post`, then
 Swapping a file in a posted post: `replace_media` creates a hidden pending row in the same slot (clients keep seeing the old file), the new file is uploaded and `confirm_media`d, and `commit_post_media` runs when the user submits the post edit. It flags the old file deleted and returns its keys, so the caller deletes the objects right away and calls `mark_media_purged`. Swaps never committed are discarded by `cleanup_stale_drafts`; `list_purgeable_media` is the backstop.
 
 Abandoning a post that never finished uploading: `discard_pending_post` soft-deletes the post and its media rows and returns every key, so the caller deletes the objects from the bucket immediately and then calls `mark_media_purged`. On reopen the client reads its own `pending_upload` post (the owner can select it), reopens the composer on it and asks only for the files not yet confirmed.
+
+### Friends and tags
+
+- **Friends** are two users who follow each other. `user_friends` is a view over `user_connections` (one row per direction, with `friends_since` = the later follow), so there is nothing to keep in sync. Unfollowing ends the friendship. Friend lists are public, like follows.
+- **Tags** on a post are the ones the author adds by hand (`posts.tags`) plus every `#word` in the title, text or caption. Triggers clean them (any script, 1 to 30 characters, letters, digits, marks, emoji and `_`; no whitespace of any width, punctuation, `$ + < = > ^ ` | ~` or invisible characters such as zero-width space, word joiner, BOM, soft hyphen, bidi controls and Hangul fillers; zero-width joiner and non-joiner only inside a tag; stored as Unicode NFC lowercase, no repeats; character rules come from the ICU collation, not the server locale) and write the result to `post_tags`, which clients can read but never write. At most 10 per post: more than 10 hand-added tags is rejected, and #words past the 10th are ignored. A `#` inside a word, after `/` (URL fragment) or in `&#` is not a tag. Media posts pass hand-added tags to `prepare_post` as `p_tags`.
+- **Tag subscriptions** live in `user_tag_subscriptions (user_id, tag, created_at)`, private to the user. Subscribing to a tag nobody has used yet is allowed.
+- A tag page is `posts` filtered by `post_tags.tag`; Topics is the user's subscriptions with a post count each.
 
 ### Error codes
 
@@ -116,9 +123,10 @@ There is no separate backend for plain CRUD. Supabase turns the tables into a RE
 | Action | How |
 |---|---|
 | Feed, post page, comments, stats | `select` on tables (no functions, no views) |
-| Create profile, text post, comment, like, save, folder, follow | `insert` on the table |
-| Edit post (title/content/caption), edit comment, rename folder, move a save | `update`, limited to those columns |
-| Unlike, unsave, unfollow, delete folder | `delete` on the table |
+| Create profile, text post, comment, like, save, folder, follow, tag subscription | `insert` on the table |
+| Friends list, posts with a tag | `select` on `user_friends`, `post_tags` |
+| Edit post (title/content/caption/tags), edit comment, rename folder, move a save | `update`, limited to those columns |
+| Unlike, unsave, unfollow, unsubscribe, delete folder | `delete` on the table |
 | Delete post, delete comment | RPC `delete_post`, `delete_comment` (soft delete) |
 | Photo / video / carousel post, file swap, discard | service role only, via Vercel functions: `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post` |
 | Cleanup and purge | service role only: `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |

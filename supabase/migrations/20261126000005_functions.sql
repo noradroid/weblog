@@ -88,7 +88,8 @@ create function public.prepare_post(
   p_type    text,
   p_title   text,
   p_caption text,
-  p_media   jsonb
+  p_media   jsonb,
+  p_tags    text[] default '{}'
 )
 returns jsonb
 language plpgsql
@@ -124,8 +125,8 @@ begin
     raise exception 'carousel needs 2 to 10 media items' using errcode = '22023';
   end if;
 
-  insert into public.posts (id, user_id, type, status, title, caption)
-  values (v_post_id, p_user_id, p_type, 'pending_upload', p_title, p_caption);
+  insert into public.posts (id, user_id, type, status, title, caption, tags)
+  values (v_post_id, p_user_id, p_type, 'pending_upload', p_title, p_caption, coalesce(p_tags, '{}'));
 
   for v_item in select * from jsonb_array_elements(p_media) loop
     v_idx := v_idx + 1;
@@ -403,7 +404,7 @@ $$;
 revoke execute on all functions in schema public from public, anon, authenticated;
 
 grant execute on function
-  public.prepare_post(uuid, text, text, text, jsonb),
+  public.prepare_post(uuid, text, text, text, jsonb, text[]),
   public.confirm_media(uuid, uuid),
   public.replace_media(uuid, uuid, jsonb),
   public.commit_post_media(uuid, uuid),
@@ -419,3 +420,9 @@ grant execute on function
   public.delete_comment(uuid),
   public.is_live_comment_on_post(uuid, uuid)  -- used by the comments insert policy
 to authenticated;
+
+-- Pure helpers used by the tag check constraints and triggers, which run as the caller.
+grant execute on function
+  public.normalize_tag(text),
+  public.is_valid_tag(text)
+to anon, authenticated, service_role;

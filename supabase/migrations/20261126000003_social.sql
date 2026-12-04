@@ -55,6 +55,28 @@ create table public.user_connections (
 -- "Who follows B?"
 create index user_connections_b_idx on public.user_connections (user_b_id, relationship, created_at desc);
 
+-- Friends: two users who follow each other. Derived from the follow rows, so there is
+-- nothing to keep in sync. friends_since is when the second follow happened.
+create view public.user_friends
+with (security_invoker = true)
+as
+select a.user_a_id as user_id,
+       a.user_b_id as friend_id,
+       greatest(a.created_at, b.created_at) as friends_since
+  from public.user_connections a
+  join public.user_connections b
+    on b.user_a_id = a.user_b_id and b.user_b_id = a.user_a_id and b.relationship = 'follows'
+ where a.relationship = 'follows';
+
+-- Tags a user subscribes to. Private to the user.
+create table public.user_tag_subscriptions (
+  user_id    uuid not null references public.user_profiles (id),
+  tag        text not null,
+  created_at timestamptz not null default now(),
+  primary key (user_id, tag),
+  constraint user_tag_subscriptions_format check (public.is_valid_tag(tag))
+);
+
 -- Counters. Security definer because clients have no write access to the counter columns.
 
 create function public.post_likes_count()

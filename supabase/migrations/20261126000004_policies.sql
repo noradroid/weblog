@@ -30,8 +30,8 @@ create policy user_profiles_insert on public.user_profiles
 -- Clients may insert plain text posts directly. Media posts go through prepare_post().
 -- Clients may edit title/content/caption. Deleting goes through delete_post().
 grant select on public.posts to anon, authenticated;
-grant insert (user_id, type, status, title, content) on public.posts to authenticated;
-grant update (title, content, caption) on public.posts to authenticated;
+grant insert (user_id, type, status, title, content, tags) on public.posts to authenticated;
+grant update (title, content, caption, tags) on public.posts to authenticated;
 
 create policy posts_select on public.posts
   for select to anon, authenticated
@@ -51,8 +51,30 @@ create policy posts_update_own on public.posts
   using (user_id = (select auth.uid()) and deleted_at is null and status = 'posted')
   with check (user_id = (select auth.uid()));
 
--- post_media / post_stats: read only, and only for posts the caller can see.
+-- post_media / post_stats / post_tags: read only, and only for posts the caller can see.
 grant select on public.post_media, public.post_stats to anon, authenticated;
+
+alter table public.post_tags enable row level security;
+revoke all on public.post_tags from anon, authenticated;
+grant select on public.post_tags to anon, authenticated;
+create policy post_tags_select on public.post_tags
+  for select to anon, authenticated
+  using (exists (select 1 from public.posts p where p.id = post_tags.post_id));
+
+-- user_friends is a security_invoker view over user_connections, so the follow policies apply.
+grant select on public.user_friends to anon, authenticated;
+
+-- user_tag_subscriptions: private to the user.
+alter table public.user_tag_subscriptions enable row level security;
+revoke all on public.user_tag_subscriptions from anon, authenticated;
+grant select, delete on public.user_tag_subscriptions to authenticated;
+grant insert (user_id, tag) on public.user_tag_subscriptions to authenticated;
+create policy user_tag_subscriptions_select on public.user_tag_subscriptions
+  for select to authenticated using (user_id = (select auth.uid()));
+create policy user_tag_subscriptions_insert on public.user_tag_subscriptions
+  for insert to authenticated with check (user_id = (select auth.uid()));
+create policy user_tag_subscriptions_delete on public.user_tag_subscriptions
+  for delete to authenticated using (user_id = (select auth.uid()));
 
 create policy post_media_select on public.post_media
   for select to anon, authenticated

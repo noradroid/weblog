@@ -13,6 +13,7 @@ create table public.posts (
   title      text,
   content    text,   -- text posts
   caption    text,   -- photo / video / carousel description
+  tags       text[] not null default '{}',  -- tags the author added by hand; #words in the text are added on top
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz,
@@ -160,6 +161,136 @@ $$;
 create trigger posts_sync_media_deleted
   after update of deleted_at on public.posts
   for each row execute function public.posts_sync_media_deleted();
+
+-- Tags. A post's tags are the ones the author added by hand plus every #word in its title,
+-- content or caption. post_tags holds the result and is kept in sync by triggers, so clients
+-- never write it. At most 10 per post.
+--
+-- A tag is 1 to 30 characters of any script (letters, digits, marks, emoji) or _, with no
+-- whitespace (any width, including no-break and ideographic spaces), punctuation, the ASCII
+-- symbols $ + < = > ^ ` | ~, or invisible characters: zero-width space, word joiner, BOM,
+-- soft hyphen, bidi controls, Hangul fillers, braille blank and the like. The zero-width
+-- joiner and non-joiner are allowed inside a tag (emoji sequences and Persian or Indic words
+-- need them) but not at its start or end, and not twice in a row. Stored in Unicode NFC and
+-- lowercase. Matching uses the ICU collation so character classes and lowercasing follow
+-- Unicode, not the server locale. The frontend uses the same rule.
+
+-- Clean one tag: trim, drop leading #, NFC, lowercase. Does not validate.
+create function public.normalize_tag(p_tag text)
+returns text
+language sql
+immutable
+set search_path = ''
+as $$
+  select lower(normalize(
+           regexp_replace(ltrim(regexp_replace(p_tag collate "und-x-icu", '^[[:space:]]+|[[:space:]]+$', '', 'g'), '#'),
+                          '^[[:space:]]+', '', 'g'),
+           nfc) collate "und-x-icu");
+$$;
+
+create function public.is_valid_tag(p_tag text)
+returns boolean
+language sql
+immutable
+set search_path = ''
+as $$
+  select p_tag collate "und-x-icu" ~ '^(?:_|[^[:space:][:punct:][:cntrl:]$+<=>^`|~­͏؜ᅟᅠ឴឵᠎​‎‏‪-‮⁠-⁤⁦-⁯⠀ㅤ﻿ﾠ￹-￻\U0001BCA0-\U0001BCA3\U000E0000-\U000E007F]){1,30}$'
+     and p_tag !~ '^[\u200C\u200D]|[\u200C\u200D]$|[\u200C\u200D]{2}'
+     and p_tag = public.normalize_tag(p_tag);
+$$;
+
+create table public.post_tags (
+  post_id    uuid not null references public.posts (id),
+  tag        text not null,
+  created_at timestamptz not null default now(),
+  primary key (post_id, tag),
+  constraint post_tags_format check (public.is_valid_tag(tag))
+);
+-- "Posts with this tag"
+create index post_tags_tag_idx on public.post_tags (tag, post_id);
+
+-- #words in a piece of text, normalised, in order, no repeats. A # inside a word, a URL
+-- fragment (/#x) or an HTML entity (&#x) is not a tag, and neither is a run longer than 30.
+create function public.extract_hashtags(p_text text)
+returns text[]
+language sql
+immutable
+set search_path = ''
+as $$
+  select coalesce(array_agg(t.tag order by t.pos) filter (where public.is_valid_tag(t.tag)), '{}')
+    from (
+      select m[1] as tag, min(n) as pos
+        from regexp_matches(
+               lower(normalize(coalesce(p_text, ''), nfc) collate "und-x-icu") collate "und-x-icu",
+               '(?<!(?:_|[^[:space:][:punct:][:cntrl:]$+<=>^`|~­͏؜ᅟᅠ឴឵᠎​‎‏‪-‮⁠-⁤⁦-⁯⠀ㅤ﻿ﾠ￹-￻\U0001BCA0-\U0001BCA3\U000E0000-\U000E007F])|[&/#])#((?:_|[^[:space:][:punct:][:cntrl:]$+<=>^`|~­͏؜ᅟᅠ឴឵᠎​‎‏‪-‮⁠-⁤⁦-⁯⠀ㅤ﻿ﾠ￹-￻\U0001BCA0-\U0001BCA3\U000E0000-\U000E007F]){1,30})(?!(?:_|[^[:space:][:punct:][:cntrl:]$+<=>^`|~­͏؜ᅟᅠ឴឵᠎​‎‏‪-‮⁠-⁤⁦-⁯⠀ㅤ﻿ﾠ￹-￻\U0001BCA0-\U0001BCA3\U000E0000-\U000E007F]))', 'g')
+             with ordinality as r(m, n)
+       group by m[1]
+    ) t;
+$$;
+
+-- Clean the hand-added tags: trim, drop a leading #, lowercase, no repeats. Reject bad ones.
+create function public.posts_normalize_tags()
+returns trigger
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_tag  text;
+  v_out  text[] := '{}';
+begin
+  foreach v_tag in array coalesce(new.tags, '{}') loop
+    v_tag := public.normalize_tag(v_tag);
+    if not public.is_valid_tag(v_tag) then
+      raise exception 'invalid tag: %', v_tag using errcode = '22023';
+    end if;
+    if not v_tag = any (v_out) then
+      v_out := v_out || v_tag;
+    end if;
+  end loop;
+  if cardinality(v_out) > 10 then
+    raise exception 'a post can have at most 10 tags' using errcode = '22023';
+  end if;
+  new.tags := v_out;
+  return new;
+end;
+$$;
+
+create trigger posts_normalize_tags
+  before insert or update of tags on public.posts
+  for each row execute function public.posts_normalize_tags();
+
+-- Rebuild post_tags: hand-added tags first, then #words, capped at 10.
+create function public.posts_sync_tags()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_all text[];
+begin
+  select coalesce(array_agg(t order by pos), '{}') into v_all
+    from (
+      select t, min(pos) as pos
+        from unnest(new.tags || public.extract_hashtags(new.title)
+                    || public.extract_hashtags(new.content) || public.extract_hashtags(new.caption))
+             with ordinality as u(t, pos)
+       group by t
+       order by min(pos)
+       limit 10
+    ) x;
+
+  delete from public.post_tags where post_id = new.id and not (tag = any (v_all));
+  insert into public.post_tags (post_id, tag)
+    select new.id, t from unnest(v_all) as t
+  on conflict do nothing;
+  return null;
+end;
+$$;
+
+create trigger posts_sync_tags
+  after insert or update of tags, title, content, caption on public.posts
+  for each row execute function public.posts_sync_tags();
 
 -- Daily upload limit: 40 media files per user per calendar day in Singapore time (GMT+8).
 -- Every row counts: carousel items, retries that create new rows, replacements, deleted files.

@@ -152,6 +152,32 @@ const CSS = `
 .dp-c-meta{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap}
 .dp-c-text{margin-top:2px;font-size:15px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
 .dp-mention{color:var(--accent)}
+.dp-tag{color:var(--accent);text-decoration:none}
+.dp-tag:hover{text-decoration:underline;text-underline-offset:3px}
+.dp-prose a.dp-tag{text-decoration:none}
+.dp-prose a.dp-tag:hover{text-decoration:underline}
+.dp-tags{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3)}
+.dp-tags .dp-tag{font-size:14px;padding:3px 10px;border-radius:999px;background:var(--soft)}
+button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
+.dp-follow{height:38px;padding:0 var(--s4);border-radius:var(--r-btn);background:var(--ink);color:var(--bg);font-size:15px;font-weight:600;white-space:nowrap;border:1px solid var(--ink)}
+.dp-follow[aria-pressed="true"]{background:transparent;color:var(--ink);border-color:var(--rule)}
+.dp-pill{display:inline-block;font-size:13px;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--ink2);margin-left:var(--s2);vertical-align:middle;font-family:var(--sans);font-weight:500;letter-spacing:0}
+.dp-ptabs{display:flex;gap:var(--s5);border-bottom:1px solid var(--rule);margin-top:var(--s4)}
+.dp-ptabs button{padding:var(--s2) 0;color:var(--ink3);border-bottom:2px solid transparent;margin-bottom:-1px;font-size:15px}
+.dp-ptabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ink)}
+.dp-list{list-style:none;margin:0;padding:0}
+.dp-li{display:flex;align-items:center;gap:var(--s3);border-bottom:1px solid var(--rule)}
+.dp-li-main{flex:1;min-width:0;display:grid;gap:2px;padding:var(--s3) 0;text-align:left}
+.dp-li-main b{font-weight:600;font-size:16px}
+.dp-li-main span{font-size:14px;color:var(--ink3)}
+.dp-li-main:hover b{text-decoration:underline;text-underline-offset:3px}
+.dp-taginput{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);padding-bottom:var(--s2);border-bottom:1px solid var(--rule)}
+.dp-taginput input{flex:1;min-width:9em;width:auto;font-size:15px}
+.dp-chip{display:inline-flex;align-items:center;gap:2px;font-size:14px;padding:2px 4px 2px 10px;border-radius:999px;background:var(--soft)}
+.dp-chip button{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;color:var(--ink3)}
+.dp-chip button:hover{color:var(--ink);background:var(--rule)}
+.dp-hintline{font-size:13px;color:var(--ink3);margin-top:var(--s2)}
+.dp-hintline[data-err="true"]{color:var(--danger)}
 .dp-c-acts{display:flex;align-items:center;gap:var(--s4);margin-top:var(--s1)}
 .dp-c-act{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;font-weight:500;color:var(--ink3);font-variant-numeric:tabular-nums}
 .dp-c-act:hover{color:var(--ink)}
@@ -271,6 +297,27 @@ const CSS = `
 .dp-zone{position:absolute;width:34%;z-index:5}
 .dp-zone[data-side="left"]{left:0}.dp-zone[data-side="right"]{right:0}
 .dp-hint{text-align:center;font-size:13px;color:var(--ink3);padding:var(--s2) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom,0px))}
+/* media posts fill the screen; header, caption and hint float over the media */
+.dp-story[data-kind="media"]{background:#000;color:#fff}
+.dp-story[data-kind="media"] .dp-shead{position:absolute;top:0;left:0;right:0;z-index:10;padding-top:env(safe-area-inset-top,0px);padding-bottom:var(--s5);background:linear-gradient(rgba(0,0,0,.6),transparent)}
+.dp-story[data-kind="media"] .dp-seg i{background:rgba(255,255,255,.35)}
+.dp-story[data-kind="media"] .dp-seg i[data-on="true"]{background:#fff}
+.dp-story[data-kind="media"] :is(.dp-icon,.dp-quiet,.dp-handle){color:#fff}
+.dp-story[data-kind="media"] .dp-time{color:rgba(255,255,255,.75)}
+.dp-story[data-kind="media"] .dp-icon:hover{background:rgba(255,255,255,.16)}
+.dp-story[data-kind="media"] .dp-stage{position:absolute;inset:0}
+.dp-story[data-kind="media"] .dp-story-body{max-width:none;padding:0;overflow:hidden;justify-content:stretch}
+.dp-story[data-kind="media"] :is(.dp-mv,.dp-car,.dp-car-box,.dp-track,.dp-slide,.dp-media){height:100%}
+.dp-story[data-kind="media"] :is(.dp-media,.dp-car-box){background:#000;border-radius:0}
+.dp-story[data-kind="media"] .dp-media :is(img,video){width:100%;height:100%;aspect-ratio:auto;object-fit:contain}
+.dp-story[data-kind="media"] .dp-dots{display:none}
+.dp-story[data-kind="media"] .dp-count{top:calc(env(safe-area-inset-top,0px) + 84px);right:max(16px,env(safe-area-inset-right,0px))}
+.dp-over{position:absolute;left:0;right:0;bottom:0;z-index:6;pointer-events:none;padding:var(--s7) max(16px,env(safe-area-inset-right,0px)) calc(var(--s3) + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));background:linear-gradient(transparent,rgba(0,0,0,.7))}
+.dp-over > *{max-width:640px;margin-left:auto;margin-right:auto}
+.dp-over .dp-title{color:#fff;font-size:24px;margin:0 auto}
+.dp-over .dp-caption{color:rgba(255,255,255,.88);margin-top:var(--s2)}
+.dp-over .dp-hint{color:rgba(255,255,255,.6);padding:var(--s3) 0 0}
+.dp-story-h .dp-time{white-space:nowrap}
 
 /* sign in */
 .dp-auth{min-height:100vh;max-width:440px;margin:0 auto;padding:var(--s7) var(--s5);display:flex;flex-direction:column;justify-content:center;gap:var(--s6)}
@@ -282,10 +329,10 @@ const CSS = `
 .dp-corner{position:absolute;top:var(--s3);right:var(--s4)}
 .dp-handle-in{display:flex;align-items:baseline;gap:var(--s1);padding:var(--s2) 0;border-bottom:2px solid var(--ink);font-family:var(--display);font-size:30px}
 .dp-handle-in[data-state="ok"]{border-bottom-color:var(--accent)}
-.dp-handle-in[data-state="taken"]{border-bottom-color:var(--danger)}
+.dp-handle-in:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"]){border-bottom-color:var(--danger)}
 .dp-handle-in span{color:var(--ink3)}
 .dp-status{font-size:14px;color:var(--ink3);min-height:21px}
-.dp-status[data-state="taken"]{color:var(--danger)}
+.dp-status:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"]){color:var(--danger)}
 .dp-auth .dp-primary{height:50px;border-radius:var(--r-btn);font-size:16px}
 
  .dp[data-look="zine"]{--serif:'Instrument Sans',system-ui,sans-serif;--display:'Bricolage Grotesque',system-ui,sans-serif;--sans:'Instrument Sans',system-ui,sans-serif;--title:34px;--post-pad:var(--s4);--prose:17px}
@@ -331,36 +378,81 @@ const CLIPS = [
   "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4",
   "https://interactive-examples.mdn.mozilla.net/media/cc0-videos/rabbit320.mp4",
 ];
-const TAKEN = ["admin", "root", "strayblog", "support", "marlowe", "nightwire"];
+// Same list as the user_profiles_username_reserved check in the database.
+const RESERVED = ["admin", "administrator", "root", "system", "support", "help", "staff", "moderator", "mod",
+  "strayblog", "official", "api", "www", "app", "login", "logout", "signin", "signup",
+  "settings", "about", "terms", "privacy", "null", "undefined", "me", "user", "users"];
+// Same rules as the user_profiles_username_format check. Returns what is wrong, or null.
+function handleProblem(h) {
+  if (h.length < 3) return "Use 3 to 30 letters, numbers, dots or underscores.";
+  if (h.startsWith(".") || h.endsWith(".")) return "A handle can't start or end with a dot.";
+  if (h.includes("..")) return "A handle can't have two dots in a row.";
+  if ((h.match(/[a-z0-9]/g) || []).length < 2) return "Use at least two letters or numbers.";
+  return null;
+}
+const TAKEN = ["admin", "root", "strayblog", "support", "marlowe", "nightwire", "hanbit", "paperweight", "corvid.exposures", "tidepool.notes", "kopi.siudai", "lin.draws"];
 
 const SEED = [
+  { id: 9, handle: "tidepool.notes", format: "image", createdAt: ago(2), title: null,
+    caption: "Low tide at Labrador Park. The crabs were not impressed. #tidepools",
+    items: [{ type: "image", src: pic("low-tide") }],
+    likes: 9 },
   { id: 8, mine: true, handle: "marlowe", format: "carousel", createdAt: ago(5),
     title: "Teardown, before and after",
     caption: "Swapped the belt and cleaned the heads. The clip at the end is the first run that worked.",
     items: [{ type: "image", src: pic("teardown-1") }, { type: "video", src: CLIPS[0], poster: pic("teardown-2") }],
-    likes: 67 },
+    tags: ["repair", "tapedeck"], likes: 67 },
+  { id: 10, handle: "hanbit", format: "text", createdAt: ago(18), title: null,
+    body: "Hot take: every feature flag should get an **expiry date** the day it is created.\n\nWe found 212 flags in prod last week. 180 of them were permanently on. #featureflags",
+    likes: 44 },
+  { id: 11, handle: "corvid.exposures", format: "video", createdAt: ago(32), title: null,
+    caption: "Shutter test on the rebuilt Pentax. Listen for the second curtain.", tags: ["film", "pentax"],
+    items: [{ type: "video", src: CLIPS[1], poster: pic("pentax") }],
+    likes: 28 },
   { id: 7, mine: true, handle: "marlowe", format: "video", createdAt: ago(40), title: null,
-    caption: "Sprocket noise from the old projector, salvaged and looped.",
+    caption: "Sprocket noise from the old projector, salvaged and looped.", tags: ["repair"],
     items: [{ type: "video", src: CLIPS[1], poster: pic("projector") }],
     likes: 31 },
+  { id: 12, handle: "kopi.siudai", format: "image", createdAt: ago(70), title: null,
+    caption: "Kaya toast, soft-boiled eggs, kopi-o. Tuesday solved. #kopi #breakfast #早餐",
+    items: [{ type: "image", src: pic("kaya-toast") }],
+    likes: 73 },
   { id: 6, mine: true, handle: "marlowe", format: "image", createdAt: ago(95), title: null,
     caption: "Found this typewriter ribbon tin at the market. Still has ink.",
     items: [{ type: "image", src: pic("ribbon-tin") }],
     likes: 22 },
+  { id: 13, handle: "paperweight", format: "carousel", createdAt: ago(150), title: "Studio shelf, reorganised",
+    caption: "Sorted by colour this time. It will last a week.", tags: ["studio"],
+    items: [{ type: "image", src: pic("shelf-1") }, { type: "image", src: pic("shelf-2") }, { type: "image", src: pic("shelf-3") }, { type: "image", src: pic("shelf-4") }],
+    likes: 35 },
   { id: 5, mine: true, handle: "marlowe", format: "text", createdAt: ago(190), title: "On slow mornings",
     body: "There's a particular kind of quiet that only exists before **7am**, before the first notification and before the coffee finishes. I've started *writing here first*, before anywhere else.\n\n> the blank page is the only honest editor",
     likes: 12 },
+  { id: 14, handle: "nightwire", format: "text", createdAt: ago(8 * 60), title: "One postmortem rule", tags: ["postmortem", "sre"],
+    body: "No action item without an owner and a date. That is the whole rule.\n\nOur open items went from 63 to 29 in a month.",
+    likes: 38 },
+  { id: 15, handle: "lin.draws", format: "image", createdAt: ago(20 * 60), title: null,
+    caption: "Ink study of the shophouses on Arab Street. Two hours, one pen. #sketching", tags: ["singapore"],
+    items: [{ type: "image", src: pic("shophouses") }],
+    likes: 112 },
   { id: 4, handle: "corvid.exposures", format: "carousel", createdAt: ago(26 * 60), title: "Contact sheet, roll 12",
-    caption: "Three frames from the same negative strip.",
+    caption: "Three frames from the same negative strip.", tags: ["film"],
     items: [{ type: "image", src: pic("roll-1") }, { type: "image", src: pic("roll-2") }, { type: "image", src: pic("roll-3") }],
     likes: 41 },
   { id: 3, handle: "nightwire", format: "text", createdAt: ago(29 * 60), title: null,
-    body: "Shipped the audit pipeline rewrite. Latency went from `340ms` to `41ms` at p99.\n\nThe fix wasn't the cache. It was removing the third write nobody remembered we needed. Notes are [here](https://example.com).",
+    body: "Shipped the audit pipeline rewrite. Latency went from `340ms` to `41ms` at p99.\n\nThe fix wasn't the cache. It was removing the third write nobody remembered we needed. Notes are [here](https://example.com). #sre",
     likes: 57 },
+  { id: 16, handle: "hanbit", format: "carousel", createdAt: ago(40 * 60), title: "Keyboard, finally lubed",
+    caption: "Ninety switches, one evening. Worth it.", tags: ["keyboards"],
+    items: [{ type: "image", src: pic("keyboard-1") }, { type: "image", src: pic("keyboard-2") }],
+    likes: 26 },
   { id: 2, handle: "paperweight", format: "image", createdAt: ago(52 * 60), title: null,
-    caption: "Rain on the studio skylight.",
+    caption: "Rain on the studio skylight.", tags: ["studio"],
     items: [{ type: "image", src: pic("skylight") }],
     likes: 19 },
+  { id: 17, handle: "tidepool.notes", format: "text", createdAt: ago(75 * 60), title: null,
+    body: "Counted 14 species on this morning's boardwalk survey. Two of them I had to look up twice. #tidepools",
+    likes: 15 },
 ];
 
 // Comments. A deleted comment stays in the list with deleted: true and its text removed
@@ -379,6 +471,18 @@ const SEED_COMMENTS = {
   8: [
     { id: "c8", handle: "nightwire", text: "That last clip is great. Belt tension?", createdAt: ago(3), likes: 4 },
     { id: "c9", handle: "marlowe", mine: true, parent: "c8", text: "About 2 mm of give. Any tighter and it squeals.", createdAt: ago(1), likes: 1 },
+  ],
+  10: [
+    { id: "c12", handle: "nightwire", text: "Ours have an owner field. Nobody reads it.", createdAt: ago(15), likes: 6 },
+    { id: "c13", handle: "hanbit", parent: "c12", text: "That is why it has to be a date. Owners leave, dates arrive.", createdAt: ago(12), likes: 9 },
+    { id: "c14", handle: "paperweight", text: "212 is a lot of flags.", createdAt: ago(9), likes: 2 },
+  ],
+  12: [
+    { id: "c15", handle: "lin.draws", text: "Which kopitiam?", createdAt: ago(60), likes: 1 },
+    { id: "c16", handle: "kopi.siudai", parent: "c15", text: "The one near Tiong Bahru market. Go before 9.", createdAt: ago(55), likes: 4 },
+  ],
+  15: [
+    { id: "c17", handle: "corvid.exposures", text: "The shutters on the second floor are perfect.", createdAt: ago(18 * 60), likes: 7 },
   ],
   5: [
     { id: "c10", handle: "paperweight", text: "Writing first, everything else after. Stealing this.", createdAt: ago(150), likes: 5 },
@@ -433,6 +537,83 @@ const postIdFromPath = () => {
   return m ? m[1] : null;
 };
 const pushPath = (path) => { try { window.history.pushState({}, "", path); } catch { /* sandboxed preview */ } };
+// /p/:id post, /u/:handle profile, /t/:tag tag page, /topics subscribed tags
+function routeFromPath() {
+  const p = window.location.pathname;
+  let m;
+  if ((m = /^\/p\/([^/]+)\/?$/.exec(p))) return { view: "post", arg: m[1] };
+  if ((m = /^\/u\/([a-z0-9._]{3,30})\/?$/.exec(p))) return { view: "user", arg: m[1] };
+  if ((m = /^\/t\/([^/]+)\/?$/.exec(p))) { try { return { view: "tag", arg: normTag(decodeURIComponent(m[1])) }; } catch { /* bad escape */ } }
+  if (/^\/topics\/?$/.test(p)) return { view: "topics", arg: null };
+  return { view: "feed", arg: null };
+}
+
+// Tags: 1 to 30 characters of any script or _. No whitespace of any width, punctuation, $+<=>^`|~ or
+// invisible characters (zero-width space, word joiner, BOM, soft hyphen, bidi controls, Hangul
+// fillers, braille blank). Zero-width joiner and non-joiner are allowed inside, not at either end or
+// twice in a row. Stored NFC and lowercase; at most 10 per post. A post's tags are the ones its author
+// added plus every #word in its title, text or caption. Same rule as the database.
+const TAG_INVISIBLE = "\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180E\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u206F\\u2800\\u3164\\uFEFF\\uFFA0\\uFFF9-\\uFFFB\\u{1BCA0}-\\u{1BCA3}\\u{E0000}-\\u{E007F}";
+const TAG_CH = `(?:_|[^\\s\\p{P}\\p{Cc}$+<=>^\`|~${TAG_INVISIBLE}])`;
+const TAG_RE = new RegExp(`(?<!${TAG_CH}|[&/#])#(${TAG_CH}{1,30})(?!${TAG_CH})`, "gu");
+const TAG_OK = new RegExp(`^${TAG_CH}{1,30}$`, "u");
+const JOINER_BAD = /^[\u200C\u200D]|[\u200C\u200D]$|[\u200C\u200D]{2}/u;
+const normTag = (t) => t.normalize("NFC").toLowerCase();
+const validTag = (t) => TAG_OK.test(t) && !JOINER_BAD.test(t);
+function hashtags(text) {
+  const out = [];
+  if (!text) return out;
+  for (const m of text.normalize("NFC").matchAll(TAG_RE)) { const t = normTag(m[1]); if (validTag(t) && !out.includes(t)) out.push(t); }
+  return out;
+}
+const textTags = (p) => [...new Set([...hashtags(p.title), ...hashtags(p.body), ...hashtags(p.caption)])];
+const postTags = (p) => [...new Set([...(p.tags || []), ...textTags(p)])].slice(0, 10);
+const cleanTag = (raw) => { const t = normTag(raw.trim().replace(/^#+/, "").trim()); return validTag(t) ? t : null; };
+const tagPath = (t) => `/t/${encodeURIComponent(t)}`;
+
+// Who is who in the mock. Counts exclude you; followsYou decides whether a follow becomes a friendship.
+const PEOPLE = {
+  nightwire: { followers: 1840, following: 212, followsYou: true },
+  hanbit: { followers: 932, following: 301, followsYou: true },
+  "lin.draws": { followers: 5120, following: 88, followsYou: true },
+  paperweight: { followers: 410, following: 390, followsYou: false },
+  "corvid.exposures": { followers: 2210, following: 140, followsYou: false },
+  "tidepool.notes": { followers: 260, following: 75, followsYou: false },
+  "kopi.siudai": { followers: 3300, following: 510, followsYou: false },
+};
+const fmtCount = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n));
+const plural = (n, one, many = `${one}s`) => `${fmtCount(n)} ${n === 1 ? one : many}`;
+
+const Nav = React.createContext({ openUser: () => {}, openTag: () => {} });
+
+function TagLink({ tag, children }) {
+  const nav = React.useContext(Nav);
+  return (
+    <a className="dp-tag" href={tagPath(tag)} onClick={(e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation(); nav.openTag(tag);
+    }}>{children || `#${tag}`}</a>
+  );
+}
+function HandleLink({ handle }) {
+  const nav = React.useContext(Nav);
+  return <button type="button" className="dp-handle" onClick={() => nav.openUser(handle)}>@{handle}</button>;
+}
+// Plain text with every #word turned into a tag link.
+function linkTags(text, base = "t") {
+  if (!text) return text;
+  const out = [];
+  let last = 0, i = 0;
+  for (const m of text.matchAll(TAG_RE)) {
+    if (!validTag(normTag(m[1]))) continue;
+    const start = m.index;
+    if (start > last) out.push(text.slice(last, start));
+    out.push(<TagLink key={`${base}-${i++}`} tag={normTag(m[1])}>#{m[1]}</TagLink>);
+    last = start + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
 
 // Group a flat comment list into threads. Replies of any depth sit under their top-level comment,
 // one level of indentation, like YouTube. Deleted comments are still in the list.
@@ -464,7 +645,7 @@ function inline(text, base) {
   const re = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
   let last = 0, m, i = 0;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(text.slice(last, m.index));
+    if (m.index > last) out.push(...[].concat(linkTags(text.slice(last, m.index), `${base}-h${i}`)));
     const t = m[0];
     const k = `${base}-${i++}`;
     if (t.startsWith("**")) out.push(<strong key={k}>{t.slice(2, -2)}</strong>);
@@ -477,7 +658,7 @@ function inline(text, base) {
     }
     last = m.index + t.length;
   }
-  if (last < text.length) out.push(text.slice(last));
+  if (last < text.length) out.push(...[].concat(linkTags(text.slice(last), `${base}-h${i}`)));
   return out;
 }
 
@@ -678,7 +859,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
   return (
     <article className="dp-post" data-status={post.status || "posted"} data-detail={detail} aria-busy={pending}>
       <div className="dp-meta">
-        <span className="dp-handle">@{handle}</span>
+        <HandleLink handle={handle} />
         {pending ? (
           <time className="dp-time" dateTime={new Date(post.createdAt).toISOString()}>{fmtTime(post.createdAt)}</time>
         ) : (
@@ -692,7 +873,12 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
       </div>
       {post.title && <h3 className="dp-title">{post.title}</h3>}
       {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
-      {post.format !== "text" && post.caption ? <p className="dp-caption">{post.caption}</p> : null}
+      {post.format !== "text" && post.caption ? <p className="dp-caption">{linkTags(post.caption, `cap${post.id}`)}</p> : null}
+      {(() => {
+        const inText = textTags(post);
+        const extra = postTags(post).filter((t) => !inText.includes(t));
+        return extra.length ? <div className="dp-tags">{extra.map((t) => <TagLink key={t} tag={t} />)}</div> : null;
+      })()}
       {!pending && <div className="dp-actions">
         <button type="button" className="dp-act" aria-pressed={liked} aria-label="Like"
           onClick={() => { if (gate("like posts")) { setLiked(!liked); setLikes(likes + (liked ? -1 : 1)); } }}>
@@ -772,7 +958,7 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
     return (
       <li className="dp-c" key={c.id}>
         <div className="dp-c-meta">
-          <span className="dp-handle">@{handle}</span>
+          <HandleLink handle={handle} />
           <span className="dp-time">{relTime(c.createdAt)}{c.edited ? " (edited)" : ""}</span>
         </div>
         {editing === c.id ? (
@@ -836,6 +1022,7 @@ function Composer({ onClose, onPublish }) {
   const [body, setBody] = useState("");
   const [caption, setCaption] = useState("");
   const [files, setFiles] = useState([]);
+  const [tags, setTags] = useState([]);
   const [preview, setPreview] = useState(false);
   const taRef = useRef(null);
 
@@ -892,7 +1079,7 @@ function Composer({ onClose, onPublish }) {
     if (!valid) return;
     onPublish({
       id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
-      format, title: title.trim() || null, body, caption: caption.trim(),
+      format, title: title.trim() || null, body, caption: caption.trim(), tags,
       items: files.map((f) => ({ type: f.type, src: f.src })),
     });
   }
@@ -992,40 +1179,183 @@ function Composer({ onClose, onPublish }) {
           {format !== "text" && (
             <input className="dp-in-cap" placeholder="Caption (optional)" aria-label="Caption" value={caption} onChange={(e) => setCaption(e.target.value)} />
           )}
+
+          <TagInput tags={tags} setTags={setTags}
+            detected={textTags({ title, body: format === "text" ? body : "", caption: format === "text" ? "" : caption })} />
         </div>
       </div>
     </div>
   );
 }
 
-// --------------------------------------------------------------- profile ----
-function Profile({ username, posts, autoplay, setAutoplay, onOpen, onLogout, onWrite }) {
+// Hand-added tags. Enter, comma or space adds one; Backspace on an empty field removes the last.
+function TagInput({ tags, setTags, detected }) {
+  const [draft, setDraft] = useState("");
+  const [err, setErr] = useState(null);
+  const total = new Set([...tags, ...detected]).size;
+  function commit() {
+    if (!draft.trim()) return;
+    const t = cleanTag(draft);
+    if (!t) { setErr("Tags can't have spaces or punctuation, and are up to 30 characters."); return; }
+    if (!tags.includes(t)) {
+      if (total >= 10) { setErr("A post can have up to 10 tags."); return; }
+      setTags([...tags, t]);
+    }
+    setDraft(""); setErr(null);
+  }
+  const fromText = detected.filter((t) => !tags.includes(t));
+  return (
+    <div>
+      <div className="dp-taginput">
+        {tags.map((t) => (
+          <span className="dp-chip" key={t}>#{t}
+            <button type="button" aria-label={`Remove #${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}><X size={13} /></button>
+          </span>
+        ))}
+        <input aria-label="Add tags" placeholder={tags.length ? "Add another" : "Add tags"} value={draft} maxLength={31}
+          onChange={(e) => { setDraft(e.target.value); setErr(null); }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === "," || e.key === " ") { e.preventDefault(); commit(); }
+            else if (e.key === "Backspace" && !draft && tags.length) setTags(tags.slice(0, -1));
+          }}
+          onBlur={commit} />
+      </div>
+      <p className="dp-hintline" data-err={!!err} role={err ? "alert" : undefined}>
+        {err || (fromText.length ? `From your text: ${fromText.map((t) => `#${t}`).join(" ")}` : "Any #word in your post becomes a tag too.")}
+      </p>
+    </div>
+  );
+}
+
+// Posts grouped under day labels, as on the feed.
+function DayFeed({ posts, entry, empty }) {
+  const groups = groupByDay(posts);
+  if (!groups.length) return <div className="dp-row"><p className="dp-main dp-empty">{empty}</p></div>;
+  return groups.map((g) => (
+    <section className="dp-day" key={g.key}>
+      <div className="dp-daylabel"><b>{g.label.main}</b><span>{g.label.sub}</span></div>
+      <div className="dp-posts">{g.posts.map((p) => <PostEntry key={p.id} {...entry(p)} />)}</div>
+    </section>
+  ));
+}
+
+// Every post with one tag.
+function TagPage({ tag, posts, subscribed, onSubscribe, entry }) {
+  return (
+    <>
+      <div className="dp-row">
+        <div className="dp-main">
+          <div className="dp-prof-h">
+            <div>
+              <h1 className="dp-handle-lg">#{tag}</h1>
+              <p className="dp-ink3">{plural(posts.length, "post")}</p>
+            </div>
+            <button type="button" className="dp-follow" aria-pressed={subscribed} onClick={onSubscribe}>
+              {subscribed ? "Subscribed" : "Subscribe"}
+            </button>
+          </div>
+        </div>
+      </div>
+      <DayFeed posts={posts} entry={entry} empty={`No posts with #${tag} yet.`} />
+    </>
+  );
+}
+
+// The tags you subscribe to. Open one to read only its posts, or unsubscribe.
+function Topics({ subs, posts, onUnsubscribe }) {
+  const nav = React.useContext(Nav);
+  const rows = [...subs].map((t) => {
+    const ps = posts.filter((p) => postTags(p).includes(t));
+    return { t, n: ps.length, latest: ps.length ? Math.max(...ps.map((p) => p.createdAt)) : null };
+  }).sort((a, b) => (b.latest || 0) - (a.latest || 0));
   return (
     <div className="dp-row">
       <div className="dp-main">
         <div className="dp-prof-h">
           <div>
-            <h1 className="dp-handle-lg">@{username}</h1>
-            <p className="dp-ink3">{posts.length} {posts.length === 1 ? "post" : "posts"}</p>
+            <h1 className="dp-handle-lg">Topics</h1>
+            <p className="dp-ink3">Tags you subscribe to. Open one to read only its posts.</p>
           </div>
-          <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
         </div>
-        <label className="dp-setting">
-          <span>Play videos automatically when viewing your posts</span>
+        {rows.length === 0 ? (
+          <p className="dp-empty">You're not subscribed to any tags. Tap a #tag on any post, then Subscribe.</p>
+        ) : (
+          <ul className="dp-list">
+            {rows.map((r) => (
+              <li className="dp-li" key={r.t}>
+                <button type="button" className="dp-li-main" onClick={() => nav.openTag(r.t)}>
+                  <b>#{r.t}</b>
+                  <span>{plural(r.n, "post")}{r.latest ? `, latest ${relTime(r.latest)}` : ""}</span>
+                </button>
+                <button type="button" className="dp-quiet" onClick={() => onUnsubscribe(r.t)}>Unsubscribe</button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// --------------------------------------------------------------- profile ----
+// One profile layout for everyone. Your own adds Log out, the Friends tab and the autoplay
+// setting; someone else's adds a Follow button when you are signed in.
+function Profile({ username, own = true, badge, follow, posts, autoplay, setAutoplay, onOpen, onLogout, onWrite, friends = [], postCountOf }) {
+  const [tab, setTab] = useState("posts");
+  const nav = React.useContext(Nav);
+  if (!own && !badge && !follow && posts.length === 0 && !PEOPLE[username]) {
+    return <div className="dp-row"><p className="dp-main dp-empty">There's no account called @{username}.</p></div>;
+  }
+  return (
+    <div className="dp-row">
+      <div className="dp-main">
+        <div className="dp-prof-h">
+          <div>
+            <h1 className="dp-handle-lg">@{username}{badge ? <span className="dp-pill">{badge}</span> : null}</h1>
+            <p className="dp-ink3">{plural(posts.length, "post")}</p>
+          </div>
+          {own
+            ? <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
+            : follow}
+        </div>
+        {own && <div className="dp-ptabs" role="tablist">
+          <button type="button" role="tab" aria-selected={tab === "posts"} onClick={() => setTab("posts")}>Posts</button>
+          <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>Friends {friends.length}</button>
+        </div>}
+        {tab === "friends" ? (
+          friends.length === 0 ? (
+            <p className="dp-empty">No friends yet. When you and someone follow each other, they show up here.</p>
+          ) : (
+            <ul className="dp-list" aria-label="Friends">
+              {friends.map((h) => (
+                <li className="dp-li" key={h}>
+                  <button type="button" className="dp-li-main" onClick={() => nav.openUser(h)}>
+                    <b>@{h}</b>
+                    <span>{plural(postCountOf(h), "post")}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : (<>
+        {own && <label className="dp-setting">
+          <span>Play videos automatically when viewing posts</span>
           <input type="checkbox" role="switch" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
           <i className="dp-switch" aria-hidden="true" />
-        </label>
+        </label>}
         {posts.length === 0 ? (
-          <div className="dp-empty">
-            <p>You haven't posted yet.</p>
-            <button type="button" className="dp-textlink" onClick={onWrite}>Write your first post</button>
-          </div>
+          own ? (
+            <div className="dp-empty">
+              <p>You haven't posted yet.</p>
+              <button type="button" className="dp-textlink" onClick={onWrite}>Write your first post</button>
+            </div>
+          ) : <p className="dp-empty">@{username} hasn't posted yet.</p>
         ) : (
           <div className="dp-grid">
             {posts.map((p, i) => (
               <button key={p.id} type="button" className="dp-tile" aria-label={p.title || `Open post ${i + 1}`} onClick={() => onOpen(i)}>
                 {p.format === "text"
-                  ? <span className="dp-tile-text">{p.title || p.body}</span>
+                  ? <span className="dp-tile-text">{p.title || p.body.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`]|^> /gm, "")}</span>
                   : <Thumb item={p.items[0]} />}
                 {p.format === "video" || (p.format === "carousel" && p.items.length > 1) ? (
                   <span className="dp-badge">{p.format === "video" ? <Play size={16} fill="currentColor" /> : <Images size={16} />}</span>
@@ -1034,6 +1364,7 @@ function Profile({ username, posts, autoplay, setAutoplay, onOpen, onLogout, onW
             ))}
           </div>
         )}
+        </>)}
       </div>
     </div>
   );
@@ -1059,8 +1390,11 @@ function TapZone({ side, style, onTap }) {
 function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setAutoplay, sound, setSound }) {
   const post = posts[index];
   const carousel = post.format === "carousel" && post.items.length > 1;
+  const isText = post.format === "text";
+  const hint = carousel ? "Swipe for more. Tap the top or bottom edge to change post." : "Tap the left or right side to move between posts.";
   const newer = () => setIndex((i) => Math.max(i - 1, 0));
-  const older = () => setIndex((i) => Math.min(i + 1, posts.length - 1));
+  // Moving past the last post closes the viewer.
+  const older = () => (index >= posts.length - 1 ? onClose() : setIndex(index + 1));
 
   useEffect(() => {
     const onKey = (e) => {
@@ -1076,7 +1410,8 @@ function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setA
   const lbl = dayLabel(post.createdAt);
 
   return (
-    <div className="dp-story" role="dialog" aria-modal="true" aria-label="Your posts">
+    <div className="dp-story" data-kind={isText ? "text" : "media"} role="dialog" aria-modal="true" aria-label={`Posts by @${username}`}>
+      <div className="dp-shead">
       <div className="dp-seg">{posts.map((_, i) => <i key={i} data-on={i <= index} />)}</div>
       <div className="dp-story-h">
         <button type="button" className="dp-icon" aria-label="Close" onClick={onClose}><X size={20} /></button>
@@ -1089,22 +1424,31 @@ function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setA
         </button>
         <button type="button" className="dp-quiet" onClick={() => setAutoplay(!autoplay)}>Autoplay {autoplay ? "on" : "off"}</button>
       </div>
+      </div>
 
       <div className="dp-stage">
         <div className="dp-story-body" key={post.id}>
-          {post.title && <h3 className="dp-title">{post.title}</h3>}
-          {post.format === "text"
-            ? <Markdown source={post.body} />
-            : <div className="dp-mv"><MediaView items={post.items} viewer autoplay={autoplay} sound={sound} /></div>}
-          {post.format !== "text" && post.caption ? <p className="dp-caption">{post.caption}</p> : null}
+          {isText ? (
+            <>
+              {post.title && <h3 className="dp-title">{post.title}</h3>}
+              <Markdown source={post.body} />
+            </>
+          ) : (
+            <div className="dp-mv"><MediaView items={post.items} viewer autoplay={autoplay} sound={sound} /></div>
+          )}
         </div>
+        {!isText && (
+          <div className="dp-over">
+            {post.title && <h3 className="dp-title">{post.title}</h3>}
+            {post.caption && <p className="dp-caption">{post.caption}</p>}
+            <p className="dp-hint">{hint}</p>
+          </div>
+        )}
         {["left", "right"].flatMap((side) =>
           bands.map((b, k) => <TapZone key={`${side}${k}`} side={side} style={b} onTap={side === "left" ? newer : older} />))}
       </div>
 
-      <p className="dp-hint">
-        {carousel ? "Swipe for more. Tap the top or bottom edge to change post." : "Tap the left or right side to move between posts."}
-      </p>
+      {isText && <p className="dp-hint">{hint}</p>}
     </div>
   );
 }
@@ -1214,22 +1558,27 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
 
 function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm }) {
   const [handle, setHandle] = useState(suggestion);
-  const [state, setState] = useState("idle"); // idle | checking | ok | taken
+  const [state, setState] = useState("idle"); // idle | invalid | reserved | checking | ok | taken
   const timer = useRef(null);
-  const valid = /^[a-z0-9._]{3,30}$/.test(handle);
+  const problem = handleProblem(handle);
+  const reserved = !problem && RESERVED.includes(handle);
 
+  // Format and reserved names are checked on every keystroke. Availability is a lookup
+  // (user_profiles?username=eq.<handle>), debounced; the mock uses TAKEN.
   useEffect(() => {
     clearTimeout(timer.current);
-    if (!valid) { setState("idle"); return; }
+    if (problem) { setState(handle.length < 3 ? "idle" : "invalid"); return; }
+    if (reserved) { setState("reserved"); return; }
     setState("checking");
     timer.current = setTimeout(() => setState(TAKEN.includes(handle) ? "taken" : "ok"), 450);
     return () => clearTimeout(timer.current);
-  }, [handle, valid]);
+  }, [handle, problem, reserved]);
 
   const status = state === "taken" ? "That handle is taken. Try another."
+    : state === "reserved" ? "That handle is reserved. Try another."
     : state === "ok" ? `@${handle} is available.`
     : state === "checking" ? "Checking…"
-    : "Use 3 to 30 letters, numbers, dots or underscores.";
+    : problem || "Use 3 to 30 letters, numbers, dots or underscores.";
 
   return (
     <Shell theme={theme} look={look}>
@@ -1258,12 +1607,17 @@ export default function App() {
   const [theme, setTheme] = useState("light");
   const [look, setLookState] = useState(DEFAULT_LOOK);
   const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
-  const [auth, setAuth] = useState(() => (postIdFromPath() ? "guest" : "login")); // login | handle | guest | authed
+  const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
   const [username, setUsername] = useState(null);
   const [suggestion, setSuggestion] = useState("");
   const [posts, setPosts] = useState(SEED);
-  const [view, setView] = useState(() => (postIdFromPath() ? "post" : "feed")); // feed | profile | post
-  const [postId, setPostId] = useState(postIdFromPath);
+  const [view, setView] = useState(() => routeFromPath().view); // feed | profile | post | user | tag | topics
+  const [arg, setArg] = useState(() => routeFromPath().arg); // post id, handle or tag
+  const postId = view === "post" ? arg : null;
+  const setPostId = (id) => setArg(id);
+  const [following, setFollowing] = useState(() => new Set(["nightwire", "paperweight"]));
+  const [subs, setSubs] = useState(() => new Set());
+  const [storyPosts, setStoryPosts] = useState([]);
   const [comments, setComments] = useState(SEED_COMMENTS);
   const [gateMsg, setGateMsg] = useState(null);
   const [saved, setSaved] = useState(() => new Set());
@@ -1278,9 +1632,8 @@ export default function App() {
 
   useEffect(() => {
     const onPop = () => {
-      const id = postIdFromPath();
-      setPostId(id);
-      setView(id ? "post" : "feed");
+      const r = routeFromPath();
+      setView(r.view); setArg(r.arg);
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -1305,10 +1658,28 @@ export default function App() {
   const goLogin = () => { setGateMsg(null); setAuth("login"); };
   const gate = (what) => setGateMsg(typeof what === "string" ? what : "do that");
   const write = () => (authed ? setComposing(true) : gate("write a post"));
-  const logout = () => { setAuth("login"); setUsername(null); setView("feed"); setPostId(null); pushPath("/"); setStory(null); setComposing(false); };
+  const logout = () => { setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const goProfile = () => { setView("profile"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const openPost = (id) => { setPostId(String(id)); setView("post"); pushPath(`/p/${id}`); window.scrollTo(0, 0); };
+  const openUser = (h) => {
+    if (authed && h === username) { goProfile(); return; }
+    setStory(null); setArg(h); setView("user"); pushPath(`/u/${h}`); window.scrollTo(0, 0);
+  };
+  const openTag = (t) => { setStory(null); setArg(t); setView("tag"); pushPath(tagPath(t)); window.scrollTo(0, 0); };
+  const goTopics = () => { setArg(null); setView("topics"); pushPath("/topics"); window.scrollTo(0, 0); };
+  const toggleFollow = (h) => {
+    if (!authed) { gate("follow people"); return; }
+    const was = following.has(h);
+    setFollowing((prev) => { const n = new Set(prev); was ? n.delete(h) : n.add(h); return n; });
+    setToast(was ? `Unfollowed @${h}` : PEOPLE[h]?.followsYou ? `You and @${h} are now friends` : `Following @${h}`);
+  };
+  const toggleSub = (t) => {
+    if (!authed) { gate("subscribe to tags"); return; }
+    const was = subs.has(t);
+    setSubs((prev) => { const n = new Set(prev); was ? n.delete(t) : n.add(t); return n; });
+    setToast(was ? `Unsubscribed from #${t}` : `Subscribed to #${t}. Find it in Topics.`);
+  };
   const countOf = (id) => (comments[id] || []).filter((c) => !c.deleted).length;
   const toggleSave = (post) => {
     const was = saved.has(post.id);
@@ -1330,8 +1701,17 @@ export default function App() {
 
   const groups = groupByDay(posts);
   const own = posts.filter((p) => p.mine);
+  const live = posts.filter((p) => p.status !== "pending_upload");
+  const handleOf = (p) => (p.mine && username ? username : p.handle);
+  const entry = (p) => ({ post: p, username, canAct: authed, onGate: gate, commentCount: countOf(p.id), onOpen: openPost,
+    onShare: share, saved: saved.has(p.id), onSave: toggleSave });
+  const friends = [...following].filter((h) => PEOPLE[h]?.followsYou).sort();
+  const showTopics = authed && subs.size > 0;
+  const theirs = view === "user" ? live.filter((p) => handleOf(p) === arg) : [];
+  const nav = { openUser, openTag };
 
   return (
+    <Nav.Provider value={nav}>
     <Shell theme={theme} look={look}>
       <header className="dp-top">
         <div className="dp-top-in">
@@ -1340,6 +1720,7 @@ export default function App() {
             <nav className="dp-nav" aria-label="Main">
               <button type="button" className="dp-link" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
               <button type="button" className="dp-link" onClick={write}>Write</button>
+              {showTopics && <button type="button" className="dp-link" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
               {authed
                 ? <button type="button" className="dp-link" aria-current={view === "profile" ? "page" : undefined} onClick={goProfile}>Profile</button>
                 : <button type="button" className="dp-link" onClick={goLogin}>Sign in</button>}
@@ -1367,6 +1748,20 @@ export default function App() {
               )}
             </div>
           </div>
+        ) : view === "user" && !(authed && arg === username) ? (
+          <Profile own={false} username={arg} posts={theirs}
+            badge={authed && following.has(arg) && PEOPLE[arg]?.followsYou ? "Friends" : authed && PEOPLE[arg]?.followsYou ? "Follows you" : null}
+            follow={authed && PEOPLE[arg] ? (
+              <button type="button" className="dp-follow" aria-pressed={following.has(arg)} onClick={() => toggleFollow(arg)}>
+                {following.has(arg) ? "Following" : PEOPLE[arg].followsYou ? "Follow back" : "Follow"}
+              </button>
+            ) : null}
+            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} />
+        ) : view === "tag" ? (
+          <TagPage tag={arg} posts={live.filter((p) => postTags(p).includes(arg))}
+            subscribed={subs.has(arg)} onSubscribe={() => toggleSub(arg)} entry={entry} />
+        ) : view === "topics" && authed ? (
+          <Topics subs={subs} posts={live} onUnsubscribe={toggleSub} />
         ) : view === "feed" || !authed ? (
           <>
             {guest && (
@@ -1387,9 +1782,7 @@ export default function App() {
               <section className="dp-day" key={g.key}>
                 <div className="dp-daylabel"><b>{g.label.main}</b><span>{g.label.sub}</span></div>
                 <div className="dp-posts">
-                  {g.posts.map((p) => <PostEntry key={p.id} post={p} username={username} canAct={authed} onGate={gate}
-                    commentCount={countOf(p.id)} onOpen={openPost} onShare={share}
-                    saved={saved.has(p.id)} onSave={toggleSave} />)}
+                  {g.posts.map((p) => <PostEntry key={p.id} {...entry(p)} />)}
                 </div>
               </section>
             ))}
@@ -1399,13 +1792,16 @@ export default function App() {
           </>
         ) : (
           <Profile username={username} posts={own} autoplay={autoplay} setAutoplay={setAutoplay}
-            onOpen={(i) => setStory(i)} onLogout={logout} onWrite={write} />
+            onOpen={(i) => { setStoryPosts(own); setStory(i); }} onLogout={logout} onWrite={write}
+            friends={friends}
+            postCountOf={(h) => live.filter((p) => handleOf(p) === h).length} />
         )}
       </main>
 
       <nav className="dp-bottom" aria-label="Main">
         <button type="button" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
         <button type="button" onClick={write}>Write</button>
+        {showTopics && <button type="button" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
         {authed
           ? <button type="button" aria-current={view === "profile" ? "page" : undefined} onClick={goProfile}>Profile</button>
           : <button type="button" onClick={goLogin}>Sign in</button>}
@@ -1423,12 +1819,13 @@ export default function App() {
             } else setToast("Published");
           }} />
       )}
-      {story !== null && own[story] && (
-        <StoryViewer posts={own} index={story} setIndex={setStory} onClose={() => setStory(null)}
-          username={username} autoplay={autoplay} setAutoplay={setAutoplay} sound={sound} setSound={setSound} />
+      {story !== null && storyPosts[story] && (
+        <StoryViewer posts={storyPosts} index={story} setIndex={setStory} onClose={() => setStory(null)}
+          username={handleOf(storyPosts[story])} autoplay={autoplay} setAutoplay={setAutoplay} sound={sound} setSound={setSound} />
       )}
       {gateMsg && <GateDialog action={gateMsg} onSignIn={goLogin} onClose={() => setGateMsg(null)} />}
       {toast && <div className="dp-toast" role="status">{toast}</div>}
     </Shell>
+    </Nav.Provider>
   );
 }

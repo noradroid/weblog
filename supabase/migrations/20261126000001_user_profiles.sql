@@ -8,7 +8,12 @@ create table public.user_profiles (
   created_at timestamptz not null default now(),
 
   constraint user_profiles_username_key unique (username),
-  constraint user_profiles_username_format check (username ~ '^[a-z0-9._]{3,30}$'),
+  -- 3 to 30 of a-z 0-9 . _, at least two letters or digits, no leading or trailing dot, no "..".
+  constraint user_profiles_username_format check (
+    username ~ '^[a-z0-9._]{3,30}$'
+    and username ~ '[a-z0-9][^a-z0-9]*[a-z0-9]'
+    and username !~ '^\.|\.$|\.\.'
+  ),
   constraint user_profiles_username_reserved check (
     username <> all (array[
       'admin', 'administrator', 'root', 'system', 'support', 'help', 'staff', 'moderator', 'mod',

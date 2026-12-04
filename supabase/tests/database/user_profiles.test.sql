@@ -1,6 +1,6 @@
 -- Onboarding and user_profiles rules
 begin;
-select plan(13);
+select plan(21);
 
 -- test helpers (rolled back with the rest of the transaction)
 create schema tests;
@@ -28,7 +28,9 @@ end $f$;
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-000000000001', 'a@example.com'),
   ('00000000-0000-0000-0000-000000000002', 'b@example.com'),
-  ('00000000-0000-0000-0000-000000000003', 'c@example.com');
+  ('00000000-0000-0000-0000-000000000003', 'c@example.com'),
+  ('00000000-0000-0000-0000-000000000005', 'e@example.com'),
+  ('00000000-0000-0000-0000-000000000006', 'f@example.com');
 
 -- onboarding: authenticated user creates their own profile
 select tests.act_as('00000000-0000-0000-0000-000000000001');
@@ -44,6 +46,25 @@ select throws_ok($$insert into public.user_profiles (id, username) values ('0000
   '23514', null, 'username shorter than 3 rejected');
 select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', 'bob smith')$$,
   '23514', null, 'username with a space rejected');
+select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', 'a__')$$,
+  '23514', null, 'username rejected: fewer than two letters or digits');
+select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', '...')$$,
+  '23514', null, 'username rejected: only dots');
+select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', '_._')$$,
+  '23514', null, 'username rejected: only separators');
+select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', '.bob')$$,
+  '23514', null, 'username rejected: leading dot');
+select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', 'bob.')$$,
+  '23514', null, 'username rejected: trailing dot');
+select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', 'bo..b')$$,
+  '23514', null, 'username rejected: two dots in a row');
+select tests.reset();
+select lives_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000005', 'a_b')$$,
+  'two letters with a separator between is fine');
+select lives_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000006', '_j.d_')$$,
+  'leading and trailing underscores are fine');
+delete from public.user_profiles where id in ('00000000-0000-0000-0000-000000000005', '00000000-0000-0000-0000-000000000006');
+select tests.act_as('00000000-0000-0000-0000-000000000002');
 select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', 'admin')$$,
   '23514', null, 'reserved username rejected');
 select throws_ok($$insert into public.user_profiles (id, username) values ('00000000-0000-0000-0000-000000000002', 'alice')$$,
