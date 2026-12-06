@@ -4,6 +4,7 @@ import {
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
   Film, Images, Volume2, VolumeX, Share2, ArrowLeft,
 } from "lucide-react";
+import { useAuth } from "./auth.jsx";
 
 /*
   strayblog.
@@ -390,7 +391,6 @@ function handleProblem(h) {
   if ((h.match(/[a-z0-9]/g) || []).length < 2) return "Use at least two letters or numbers.";
   return null;
 }
-const TAKEN = ["admin", "root", "strayblog", "support", "marlowe", "nightwire", "hanbit", "paperweight", "corvid.exposures", "tidepool.notes", "kopi.siudai", "lin.draws"];
 
 const SEED = [
   { id: 9, handle: "tidepool.notes", format: "image", createdAt: ago(2), title: null,
@@ -1548,7 +1548,7 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
           <p>Write in text, share photos, post video. Reading needs no account. Posting does.</p>
         </div>
         <div className="dp-stack">
-          <button type="button" className="dp-oauth" data-solid="true" onClick={() => onLogin("Jane Doe")}>Continue with Google</button>
+          <button type="button" className="dp-oauth" data-solid="true" onClick={onLogin}>Continue with Google</button>
           <button type="button" className="dp-textlink" style={{ justifySelf: "start", fontSize: 16, marginTop: 12 }} onClick={onGuest}>Keep reading as a guest</button>
         </div>
       </main>
@@ -1556,7 +1556,7 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
   );
 }
 
-function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm }) {
+function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, isTaken }) {
   const [handle, setHandle] = useState(suggestion);
   const [state, setState] = useState("idle"); // idle | invalid | reserved | checking | ok | taken
   const timer = useRef(null);
@@ -1564,15 +1564,19 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm })
   const reserved = !problem && RESERVED.includes(handle);
 
   // Format and reserved names are checked on every keystroke. Availability is a lookup
-  // (user_profiles?username=eq.<handle>), debounced; the mock uses TAKEN.
+  // (user_profiles?username=eq.<handle>), debounced.
   useEffect(() => {
     clearTimeout(timer.current);
     if (problem) { setState(handle.length < 3 ? "idle" : "invalid"); return; }
     if (reserved) { setState("reserved"); return; }
     setState("checking");
-    timer.current = setTimeout(() => setState(TAKEN.includes(handle) ? "taken" : "ok"), 450);
-    return () => clearTimeout(timer.current);
-  }, [handle, problem, reserved]);
+    let live = true;
+    timer.current = setTimeout(async () => {
+      const taken = await isTaken(handle);
+      if (live) setState(taken ? "taken" : "ok");
+    }, 450);
+    return () => { live = false; clearTimeout(timer.current); };
+  }, [handle, problem, reserved, isTaken]);
 
   const status = state === "taken" ? "That handle is taken. Try another."
     : state === "reserved" ? "That handle is reserved. Try another."
@@ -1596,7 +1600,7 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm })
           </div>
           <p className="dp-status" data-state={state} role="status">{status}</p>
         </div>
-        <button type="button" className="dp-primary" disabled={state !== "ok"} onClick={() => onConfirm(handle)}>Continue</button>
+        <button type="button" className="dp-primary" disabled={state !== "ok"} onClick={async () => { setState("checking"); const err = await onConfirm(handle); if (err) setState(err.code === "23505" ? "taken" : "invalid"); }}>Continue</button>
       </main>
     </Shell>
   );
@@ -1607,6 +1611,7 @@ export default function App() {
   const [theme, setTheme] = useState("light");
   const [look, setLookState] = useState(DEFAULT_LOOK);
   const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
+  const { session, profile, loading, signInWithGoogle, signOut, isUsernameTaken, createProfile } = useAuth();
   const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
   const [username, setUsername] = useState(null);
   const [suggestion, setSuggestion] = useState("");
@@ -1640,25 +1645,37 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (loading) return;
+    if (session && profile) { setUsername(profile.username); setAuth("authed"); }
+    else if (session) {
+      const m = session.user.user_metadata || {};
+      setSuggestion(String(m.name || m.full_name || session.user.email || "user").split("@")[0].toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) || "user");
+      setAuth("handle");
+    } else setAuth((a) => (a === "authed" || a === "handle" ? "login" : a));
+  }, [loading, session, profile]);
+
+  useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2600);
     return () => clearTimeout(t);
   }, [toast]);
 
+  if (loading) return null;
+
   if (auth === "login") {
     return (
       <SignIn theme={theme} setTheme={setTheme} look={look} setLook={setLook} onGuest={() => setAuth("guest")}
-        onLogin={(name) => { setSuggestion(name.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) || "user"); setAuth("handle"); }} />
+        onLogin={signInWithGoogle} />
     );
   }
   if (auth === "handle") {
-    return <ChooseHandle theme={theme} setTheme={setTheme} look={look} setLook={setLook} suggestion={suggestion} onConfirm={(h) => { setUsername(h); setAuth("authed"); }} />;
+    return <ChooseHandle theme={theme} setTheme={setTheme} look={look} setLook={setLook} suggestion={suggestion} isTaken={isUsernameTaken} onConfirm={createProfile} />;
   }
 
   const goLogin = () => { setGateMsg(null); setAuth("login"); };
   const gate = (what) => setGateMsg(typeof what === "string" ? what : "do that");
   const write = () => (authed ? setComposing(true) : gate("write a post"));
-  const logout = () => { setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
+  const logout = () => { signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const goProfile = () => { setView("profile"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const openPost = (id) => { setPostId(String(id)); setView("post"); pushPath(`/p/${id}`); window.scrollTo(0, 0); };

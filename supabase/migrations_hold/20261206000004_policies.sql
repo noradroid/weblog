@@ -3,8 +3,7 @@
 -- Revoke everything first, then grant only what the browser needs.
 -- service_role (used by the Vercel functions) bypasses RLS.
 
-alter table public.user_profiles       enable row level security;
-alter table public.posts               enable row level security;
+alter table public.posts              enable row level security;
 alter table public.post_media          enable row level security;
 alter table public.post_stats          enable row level security;
 alter table public.comments            enable row level security;
@@ -12,19 +11,10 @@ alter table public.post_user_likes     enable row level security;
 alter table public.comment_user_likes  enable row level security;
 alter table public.user_connections    enable row level security;
 
-revoke all on public.user_profiles, public.posts, public.post_media, public.post_stats,
+revoke all on public.posts, public.post_media, public.post_stats,
               public.comments, public.post_user_likes, public.comment_user_likes,
               public.user_connections
   from anon, authenticated;
-
--- user_profiles: public read, create your own row once. No update, no delete.
-grant select on public.user_profiles to anon, authenticated;
-grant insert (id, username) on public.user_profiles to authenticated;
-
-create policy user_profiles_select on public.user_profiles
-  for select to anon, authenticated using (true);
-create policy user_profiles_insert on public.user_profiles
-  for insert to authenticated with check (id = (select auth.uid()));
 
 -- posts: posted posts are public, pending ones only to the author.
 -- Clients may insert plain text posts directly. Media posts go through prepare_post().

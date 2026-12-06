@@ -43,3 +43,20 @@ $$;
 create trigger user_profiles_lock_username
   before update on public.user_profiles
   for each row execute function public.user_profiles_lock_username();
+
+-- Grants and row level security.
+-- Supabase grants ALL on new public tables to anon/authenticated by default.
+-- Revoke everything first, then grant only what the browser needs.
+-- service_role (used by the Vercel functions) bypasses RLS.
+alter table public.user_profiles enable row level security;
+
+revoke all on public.user_profiles from anon, authenticated;
+
+-- Public read, create your own row once. No update, no delete.
+grant select on public.user_profiles to anon, authenticated;
+grant insert (id, username) on public.user_profiles to authenticated;
+
+create policy user_profiles_select on public.user_profiles
+  for select to anon, authenticated using (true);
+create policy user_profiles_insert on public.user_profiles
+  for insert to authenticated with check (id = (select auth.uid()));

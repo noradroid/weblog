@@ -64,6 +64,24 @@ supabase db reset        # re-run all migrations + seed
 
 ### Hosted project
 
+Login
+
+```
+npx supabase login
+```
+
+Link this project
+
+```
+npx supabase link --project-ref <SUPABASE_PROJECT_REF>
+```
+
+Preview what will be applied (supabase/migrations folder)
+
+```
+npx supabase db push --remote --dry-run
+```
+
 1. `supabase link --project-ref <ref>` then `supabase db push`. This applies the migrations. CI does it on push to `master` (needs `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_REF`).
 2. Auth settings in `config.jsonc` (Google provider, redirect URLs, sessions) are **not** applied by `db push`. This CLI has no command to push them. They sync through Supabase's GitHub integration (Project settings > Integrations), which needs a `[remotes.<name>]` entry for a persistent production branch. Otherwise set them once in the dashboard:
    - Auth > Providers > Google: enable, paste client id and secret
