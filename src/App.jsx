@@ -125,6 +125,20 @@ const CSS = `
 .dp-act{display:inline-flex;align-items:center;gap:var(--s2);padding:var(--s2) 0;font-size:14px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .dp-act:hover{color:var(--ink)}
 .dp-act[aria-pressed="true"]{color:var(--accent)}
+/* Like and save feedback. Plays only on a press, never when a liked post first renders. */
+.dp-ico{position:relative;display:inline-grid;place-items:center}
+.dp-ico svg{display:block}
+[data-pop="like"] .dp-ico svg{animation:dp-like .42s cubic-bezier(.2,.9,.3,1.3)}
+[data-pop="like"] .dp-ico::before{content:"";position:absolute;inset:-7px;border-radius:50%;border:2px solid currentColor;animation:dp-ring .45s ease-out both}
+[data-pop="like"] .dp-ico::after{content:"";position:absolute;left:50%;top:50%;width:3px;height:3px;margin:-1.5px;border-radius:50%;color:inherit;animation:dp-spark .5s ease-out both}
+[data-pop="save"] .dp-ico svg{animation:dp-save .38s cubic-bezier(.2,.9,.3,1.2)}
+[data-pop="off"] .dp-ico svg{animation:dp-off .16s ease-out}
+@keyframes dp-like{0%{transform:scale(1)}30%{transform:scale(.8)}60%{transform:scale(1.3)}100%{transform:scale(1)}}
+@keyframes dp-ring{0%{transform:scale(.3);opacity:.7}100%{transform:scale(1.15);opacity:0;border-width:0}}
+@keyframes dp-spark{0%{opacity:0;box-shadow:0 0 0 0 currentColor}20%{opacity:1}100%{opacity:0;box-shadow:0 -14px 0 0 currentColor,12px -7px 0 0 currentColor,12px 7px 0 0 currentColor,0 14px 0 0 currentColor,-12px 7px 0 0 currentColor,-12px -7px 0 0 currentColor}}
+@keyframes dp-save{0%{transform:translateY(0) scaleY(1)}35%{transform:translateY(-4px) scaleY(1.15)}70%{transform:translateY(1px) scaleY(.94)}100%{transform:none}}
+@keyframes dp-off{50%{transform:scale(.85)}}
+@media (prefers-reduced-motion:reduce){[data-pop] .dp-ico svg,[data-pop] .dp-ico::before,[data-pop] .dp-ico::after{animation:none!important}}
 .dp-empty{padding:var(--s7) 0;color:var(--ink3)}
 
 /* share + comments */
@@ -140,6 +154,14 @@ const CSS = `
 .dp .dp-cbox textarea:focus-visible{outline:0}
 .dp-cbox-bar{display:flex;align-items:center;justify-content:flex-end;gap:var(--s2);padding-top:var(--s2)}
 .dp-cbox-count{margin-right:auto;font-size:13px;color:var(--ink3)}
+.dp-spin{display:inline-block;width:1.15em;height:1.15em;flex:none;vertical-align:-0.2em;animation:dp-rot .75s linear infinite,dp-fade .15s ease-out .12s both}
+@keyframes dp-rot{to{transform:rotate(360deg)}}
+@keyframes dp-fade{from{opacity:0}to{opacity:1}}
+button[aria-busy="true"]{position:relative;pointer-events:none}
+button[aria-busy="true"] > .dp-lbl{visibility:hidden}
+button[aria-busy="true"] > .dp-spin{position:absolute;inset:0;margin:auto}
+.dp-loading{display:grid;place-items:center;min-height:180px;color:var(--ink3);font-size:22px}
+.dp-uploading{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--ink3)}
 .dp-btn-s{padding:var(--s2) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:600}
 .dp-btn-s:hover{background:var(--soft)}
 .dp-btn-s[data-primary]{background:var(--ink);color:var(--bg)}
@@ -233,17 +255,21 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 @media (min-width:760px){.dp-scrim{align-items:center}.dp-sheet{height:auto;max-height:88vh;border-radius:var(--r-lg)}}
 .dp-sheet-h{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:var(--s3) var(--s4);background:var(--bg)}
 .dp-sheet .dp-tabs{padding:0 var(--s4)}
-.dp-sheet-b{padding:var(--s5) var(--s4) var(--s6);display:grid;gap:var(--s5);align-content:start}
+.dp-sheet-b{padding:var(--s5) var(--s4) var(--s6);display:grid;gap:var(--s4);align-content:start}
 .dp-in-title{font-family:var(--display);font-size:30px;font-weight:600;line-height:1.2;letter-spacing:-0.015em}
-.dp-in-body{font-family:var(--serif);font-size:19px;line-height:1.62;min-height:240px;resize:none;display:block}
+.dp-in-body{font-family:var(--serif);font-size:19px;line-height:1.62;min-height:9.7em;resize:none;display:block;overflow:hidden}
+/* the caret marks focus in the writing fields; a ring hugging the text reads as a box */
+.dp-in-title:focus,.dp-in-body:focus{outline:none}
 .dp-in-cap{font-size:15px;padding-bottom:var(--s2);border-bottom:1px solid var(--rule)}
-.dp-tools{display:flex;align-items:center;gap:2px}
+.dp-tools{display:flex;align-items:center;gap:2px;padding-bottom:var(--s1);margin-bottom:var(--s3);border-bottom:1px solid var(--rule)}
 .dp-tools button{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink2)}
 .dp-tools button:hover{background:var(--soft);color:var(--ink)}
 .dp-grow{flex:1}
-.dp-modes{display:flex;gap:var(--s4);font-size:14px}
-.dp-modes button{color:var(--ink3)}
-.dp-modes button[aria-pressed="true"]{color:var(--ink);font-weight:600}
+.dp-modes{flex:none;display:flex;gap:var(--s4);font-size:14px}
+.dp-tools > button:first-child{margin-left:-9px}
+.dp-tools .dp-modes button{width:auto;height:36px;padding:0 2px;color:var(--ink3)}
+.dp-tools .dp-modes button:hover{background:none;color:var(--ink)}
+.dp-tools .dp-modes button[aria-pressed="true"]{color:var(--ink);font-weight:600}
 .dp-drop{display:flex;flex-direction:column;align-items:center;gap:var(--s2);padding:var(--s6) var(--s4);border:1.5px dashed var(--ink3);border-radius:var(--r-md);color:var(--ink2);text-align:center;cursor:pointer}
 .dp-drop:hover,.dp-drop:focus-within{border-color:var(--ink);color:var(--ink)}
 .dp-drop small{font-size:13px;color:var(--ink3)}
@@ -537,6 +563,37 @@ const postIdFromPath = () => {
   return m ? m[1] : null;
 };
 const pushPath = (path) => { try { window.history.pushState({}, "", path); } catch { /* sandboxed preview */ } };
+// Loading. The mock answers after a short, slightly random wait, roughly what a request to
+// Supabase from Singapore takes. The spinner fades in after 120ms, so a fast answer never flashes it.
+const wait = (min, max) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
+function Spinner({ label }) {
+  return (
+    <svg className="dp-spin" viewBox="0 0 24 24" fill="none" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeOpacity=".22" strokeWidth="2.5" />
+      <path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" />
+    </svg>
+  );
+}
+// Button content that keeps its width while busy: the label stays in place, hidden, under the spinner.
+const Busy = ({ busy, children }) => <><span className="dp-lbl">{children}</span>{busy && <Spinner />}</>;
+function useBusy() {
+  const [busy, setBusy] = useState(false);
+  const run = async (fn, min = 350, max = 650) => {
+    if (busy) return;
+    setBusy(true);
+    try { await wait(min, max); await fn(); } finally { setBusy(false); }
+  };
+  return [busy, run];
+}
+
+// Restart a press animation on a button: "like", "save" or "off".
+function pop(el, kind) {
+  if (!el) return;
+  el.removeAttribute("data-pop");
+  void el.offsetWidth; // so the same animation can play again on a quick second press
+  el.setAttribute("data-pop", kind);
+}
+
 // /p/:id post, /u/:handle profile, /t/:tag tag page, /topics subscribed tags
 function routeFromPath() {
   const p = window.location.pathname;
@@ -861,7 +918,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
       <div className="dp-meta">
         <HandleLink handle={handle} />
         {pending ? (
-          <time className="dp-time" dateTime={new Date(post.createdAt).toISOString()}>{fmtTime(post.createdAt)}</time>
+          <span className="dp-uploading"><Spinner />Uploading</span>
         ) : (
           <a className="dp-permalink" href={`/p/${post.id}`} onClick={open}>
             <time className="dp-time" dateTime={new Date(post.createdAt).toISOString()}>
@@ -881,16 +938,16 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
       })()}
       {!pending && <div className="dp-actions">
         <button type="button" className="dp-act" aria-pressed={liked} aria-label="Like"
-          onClick={() => { if (gate("like posts")) { setLiked(!liked); setLikes(likes + (liked ? -1 : 1)); } }}>
-          <Heart size={18} fill={liked ? "currentColor" : "none"} />{likes}
+          onClick={(e) => { if (gate("like posts")) { pop(e.currentTarget, liked ? "off" : "like"); setLiked(!liked); setLikes(likes + (liked ? -1 : 1)); } }}>
+          <span className="dp-ico"><Heart size={18} fill={liked ? "currentColor" : "none"} /></span>{likes}
         </button>
         <button type="button" className="dp-act" aria-label={`Comments, ${commentCount}`}
           onClick={() => (detail ? document.getElementById("comments")?.scrollIntoView({ behavior: "smooth" }) : onOpen(post.id))}>
           <MessageCircle size={18} />{commentCount}
         </button>
         <button type="button" className="dp-act" aria-pressed={saved} aria-label={saved ? "Saved" : "Save"}
-          onClick={() => { if (gate("save posts")) onSave(post); }}>
-          <Bookmark size={18} fill={saved ? "currentColor" : "none"} />
+          onClick={(e) => { if (gate("save posts")) { pop(e.currentTarget, saved ? "off" : "save"); onSave(post); } }}>
+          <span className="dp-ico"><Bookmark size={18} fill={saved ? "currentColor" : "none"} /></span>
         </button>
         <button type="button" className="dp-act" aria-label="Share" onClick={() => onShare(post)}><Share2 size={18} /></button>
       </div>}
@@ -914,11 +971,12 @@ function CommentBox({ initial = "", placeholder, submitLabel = "Comment", persis
   }, [autoFocus]);
   const bar = persistent || focused || text.length > 0;
   const ok = text.trim().length > 0 && text.length <= 2000;
-  const submit = () => { if (!ok) return; onSubmit(text.trim()); setText(""); };
+  const [busy, run] = useBusy();
+  const submit = () => { if (!ok) return; const t = text.trim(); run(() => { onSubmit(t); setText(""); }, 300, 550); };
   return (
     <div className="dp-cbox">
       <textarea ref={ref} rows={1} value={text} maxLength={2000} placeholder={placeholder} aria-label={placeholder || submitLabel}
-        onChange={(e) => setText(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        readOnly={busy} onChange={(e) => setText(e.target.value)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) submit(); }} />
       {bar && (
         <div className="dp-cbox-bar">
@@ -926,7 +984,7 @@ function CommentBox({ initial = "", placeholder, submitLabel = "Comment", persis
           {(onCancel || text.length > 0) && (
             <button type="button" className="dp-btn-s" onClick={() => { setText(initial); onCancel && onCancel(); }}>Cancel</button>
           )}
-          <button type="button" className="dp-btn-s" data-primary disabled={!ok} onClick={submit}>{submitLabel}</button>
+          <button type="button" className="dp-btn-s" data-primary disabled={!ok} aria-busy={busy} onClick={submit}><Busy busy={busy}>{submitLabel}</Busy></button>
         </div>
       )}
     </div>
@@ -938,6 +996,7 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
   const [replyingTo, setReplyingTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [confirming, setConfirming] = useState(null);
+  const [deleting, runDelete] = useBusy();
   const threads = buildThreads(list);
   const live = list.filter((c) => !c.deleted).length;
   const gate = (what) => { if (!canAct) onGate(what); return canAct; };
@@ -970,8 +1029,8 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
             <p className="dp-c-text">{withMention(c.text)}</p>
             <div className="dp-c-acts">
               <button type="button" className="dp-c-act" aria-pressed={isLiked} aria-label="Like comment"
-                onClick={() => { if (gate("like comments")) flip(setLiked, c.id); }}>
-                <Heart size={15} fill={isLiked ? "currentColor" : "none"} />{c.likes + (isLiked ? 1 : 0)}
+                onClick={(e) => { if (gate("like comments")) { pop(e.currentTarget, isLiked ? "off" : "like"); flip(setLiked, c.id); } }}>
+                <span className="dp-ico"><Heart size={15} fill={isLiked ? "currentColor" : "none"} /></span>{c.likes + (isLiked ? 1 : 0)}
               </button>
               <button type="button" className="dp-c-act" onClick={() => { if (gate("reply to comments")) setReplyingTo(replyingTo === c.id ? null : c.id); }}>Reply</button>
               {c.mine && canAct && <button type="button" className="dp-c-act" onClick={() => setEditing(c.id)}>Edit</button>}
@@ -982,8 +1041,10 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
         {confirming === c.id && (
           <div className="dp-c-confirm" role="alert">
             Delete this comment?
-            <button type="button" className="dp-btn-s" data-danger
-              onClick={() => { update((l) => l.map((x) => (x.id === c.id ? { ...x, deleted: true, text: "" } : x))); setConfirming(null); }}>Delete</button>
+            <button type="button" className="dp-btn-s" data-danger aria-busy={deleting}
+              onClick={() => runDelete(() => { update((l) => l.map((x) => (x.id === c.id ? { ...x, deleted: true, text: "" } : x))); setConfirming(null); }, 300, 550)}>
+              <Busy busy={deleting}>Delete</Busy>
+            </button>
             <button type="button" className="dp-btn-s" onClick={() => setConfirming(null)}>Cancel</button>
           </div>
         )}
@@ -1025,6 +1086,14 @@ function Composer({ onClose, onPublish }) {
   const [tags, setTags] = useState([]);
   const [preview, setPreview] = useState(false);
   const taRef = useRef(null);
+
+  // The text box grows with what is typed, from about six lines.
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${ta.scrollHeight}px`;
+  }, [body, preview, format]);
 
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -1075,13 +1144,14 @@ function Composer({ onClose, onPublish }) {
     requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + 2, s + 2); });
   }
 
+  const [publishing, runPublish] = useBusy();
   function publish() {
     if (!valid) return;
-    onPublish({
+    runPublish(() => onPublish({
       id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
       format, title: title.trim() || null, body, caption: caption.trim(), tags,
       items: files.map((f) => ({ type: f.type, src: f.src })),
-    });
+    }), 450, 800);
   }
 
   const DropIcon = format === "image" ? ImagePlus : format === "video" ? Film : Images;
@@ -1092,8 +1162,8 @@ function Composer({ onClose, onPublish }) {
     <div className="dp-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="dp-sheet" role="dialog" aria-modal="true" aria-label="New post">
         <div className="dp-sheet-h">
-          <button type="button" className="dp-quiet" onClick={onClose}>Cancel</button>
-          <button type="button" className="dp-primary" disabled={!valid} onClick={publish}>Publish</button>
+          <button type="button" className="dp-quiet" disabled={publishing} onClick={onClose}>Cancel</button>
+          <button type="button" className="dp-primary" disabled={!valid} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
         </div>
         <div className="dp-tabs" role="tablist">
           {FORMATS.map((f) => (
@@ -1266,8 +1336,8 @@ function Topics({ subs, posts, onUnsubscribe }) {
   const nav = React.useContext(Nav);
   const rows = [...subs].map((t) => {
     const ps = posts.filter((p) => postTags(p).includes(t));
-    return { t, n: ps.length, latest: ps.length ? Math.max(...ps.map((p) => p.createdAt)) : null };
-  }).sort((a, b) => (b.latest || 0) - (a.latest || 0));
+    return { t, n: ps.length };
+  }).sort((a, b) => a.t.localeCompare(b.t));
   return (
     <div className="dp-row">
       <div className="dp-main">
@@ -1285,7 +1355,7 @@ function Topics({ subs, posts, onUnsubscribe }) {
               <li className="dp-li" key={r.t}>
                 <button type="button" className="dp-li-main" onClick={() => nav.openTag(r.t)}>
                   <b>#{r.t}</b>
-                  <span>{plural(r.n, "post")}{r.latest ? `, latest ${relTime(r.latest)}` : ""}</span>
+                  <span>{plural(r.n, "post")}</span>
                 </button>
                 <button type="button" className="dp-quiet" onClick={() => onUnsubscribe(r.t)}>Unsubscribe</button>
               </li>
@@ -1539,6 +1609,8 @@ function Controls({ theme, setTheme, look, setLook, className = "" }) {
 }
 
 function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
+  // A real sign-in leaves the page for Google; the spinner covers the moment before it does.
+  const [busy, run] = useBusy();
   return (
     <Shell theme={theme} look={look}>
       <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} className="dp-corner" />
@@ -1548,7 +1620,7 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
           <p>Write in text, share photos, post video. Reading needs no account. Posting does.</p>
         </div>
         <div className="dp-stack">
-          <button type="button" className="dp-oauth" data-solid="true" onClick={onLogin}>Continue with Google</button>
+          <button type="button" className="dp-oauth" data-solid="true" aria-busy={busy} onClick={() => run(onLogin, 0, 0)}><Busy busy={busy}>Continue with Google</Busy></button>
           <button type="button" className="dp-textlink" style={{ justifySelf: "start", fontSize: 16, marginTop: 12 }} onClick={onGuest}>Keep reading as a guest</button>
         </div>
       </main>
@@ -1562,6 +1634,7 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
   const timer = useRef(null);
   const problem = handleProblem(handle);
   const reserved = !problem && RESERVED.includes(handle);
+  const [saving, run] = useBusy();
 
   // Format and reserved names are checked on every keystroke. Availability is a lookup
   // (user_profiles?username=eq.<handle>), debounced.
@@ -1581,7 +1654,7 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
   const status = state === "taken" ? "That handle is taken. Try another."
     : state === "reserved" ? "That handle is reserved. Try another."
     : state === "ok" ? `@${handle} is available.`
-    : state === "checking" ? "Checking…"
+    : state === "checking" ? <><Spinner /> Checking</>
     : problem || "Use 3 to 30 letters, numbers, dots or underscores.";
 
   return (
@@ -1600,7 +1673,7 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
           </div>
           <p className="dp-status" data-state={state} role="status">{status}</p>
         </div>
-        <button type="button" className="dp-primary" disabled={state !== "ok"} onClick={async () => { setState("checking"); const err = await onConfirm(handle); if (err) setState(err.code === "23505" ? "taken" : "invalid"); }}>Continue</button>
+        <button type="button" className="dp-primary" disabled={state !== "ok"} aria-busy={saving} onClick={() => run(async () => { const err = await onConfirm(handle); if (err) setState(err.code === "23505" ? "taken" : "invalid"); }, 0, 0)}><Busy busy={saving}>Continue</Busy></button>
       </main>
     </Shell>
   );
@@ -1623,6 +1696,9 @@ export default function App() {
   const [following, setFollowing] = useState(() => new Set(["nightwire", "paperweight"]));
   const [subs, setSubs] = useState(() => new Set());
   const [storyPosts, setStoryPosts] = useState([]);
+  // Pages load once per session; going back to one you've seen is instant, as with a cached query.
+  const loaded = useRef(new Set());
+  const [, setLoadTick] = useState(0);
   const [comments, setComments] = useState(SEED_COMMENTS);
   const [gateMsg, setGateMsg] = useState(null);
   const [saved, setSaved] = useState(() => new Set());
@@ -1634,6 +1710,18 @@ export default function App() {
 
   const authed = auth === "authed";
   const guest = auth === "guest";
+  const pageKey = view === "post" || view === "user" || view === "tag" ? `${view}:${arg}`
+    : view === "profile" || view === "topics" ? (authed ? view : "feed") : "feed";
+  const pageLoading = (authed || guest) && !loaded.current.has(pageKey);
+
+  useEffect(() => {
+    if (!pageLoading) return;
+    let live = true;
+    // A post page also fetches its comments, so it takes a little longer.
+    const [min, max] = pageKey.startsWith("post:") ? [450, 750] : [300, 600];
+    wait(min, max).then(() => { if (!live) return; loaded.current.add(pageKey); setLoadTick((n) => n + 1); });
+    return () => { live = false; };
+  }, [pageKey, pageLoading]);
 
   useEffect(() => {
     const onPop = () => {
@@ -1724,6 +1812,7 @@ export default function App() {
     onShare: share, saved: saved.has(p.id), onSave: toggleSave });
   const friends = [...following].filter((h) => PEOPLE[h]?.followsYou).sort();
   const showTopics = authed && subs.size > 0;
+
   const theirs = view === "user" ? live.filter((p) => handleOf(p) === arg) : [];
   const nav = { openUser, openTag };
 
@@ -1747,8 +1836,10 @@ export default function App() {
         </div>
       </header>
 
-      <main className="dp-wrap">
-        {view === "post" ? (
+      <main className="dp-wrap" aria-busy={pageLoading}>
+        {pageLoading ? (
+          <div className="dp-row"><div className="dp-main dp-loading"><Spinner label="Loading" /></div></div>
+        ) : view === "post" ? (
           <div className="dp-row">
             <div className="dp-main">
               <button type="button" className="dp-back" onClick={goFeed}><ArrowLeft size={16} />Feed</button>
