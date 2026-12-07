@@ -356,10 +356,10 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-corner{position:absolute;top:var(--s3);right:var(--s4)}
 .dp-handle-in{display:flex;align-items:baseline;gap:var(--s1);padding:var(--s2) 0;border-bottom:2px solid var(--ink);font-family:var(--display);font-size:30px}
 .dp-handle-in[data-state="ok"]{border-bottom-color:var(--accent)}
-.dp-handle-in:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"]){border-bottom-color:var(--danger)}
+.dp-handle-in:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"],[data-state="unchecked"],[data-state="unsaved"]){border-bottom-color:var(--danger)}
 .dp-handle-in span{color:var(--ink3)}
 .dp-status{font-size:14px;color:var(--ink3);min-height:21px}
-.dp-status:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"]){color:var(--danger)}
+.dp-status:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"],[data-state="unchecked"],[data-state="unsaved"]){color:var(--danger)}
 .dp-auth .dp-primary{height:50px;border-radius:var(--r-btn);font-size:16px}
 
  .dp[data-look="zine"]{--serif:'Instrument Sans',system-ui,sans-serif;--display:'Bricolage Grotesque',system-ui,sans-serif;--sans:'Instrument Sans',system-ui,sans-serif;--title:34px;--post-pad:var(--s4);--prose:17px}
@@ -918,7 +918,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
       <div className="dp-meta">
         <HandleLink handle={handle} />
         {pending ? (
-          <span className="dp-uploading"><Spinner />Uploading</span>
+          <span className="dp-uploading" role="status"><Spinner />Uploading</span>
         ) : (
           <a className="dp-permalink" href={`/p/${post.id}`} onClick={open}>
             <time className="dp-time" dateTime={new Date(post.createdAt).toISOString()}>
@@ -926,7 +926,6 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
             </time>
           </a>
         )}
-        {pending && <span className="dp-time" role="status">Uploading…</span>}
       </div>
       {post.title && <h3 className="dp-title">{post.title}</h3>}
       {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
@@ -1609,8 +1608,24 @@ function Controls({ theme, setTheme, look, setLook, className = "" }) {
 }
 
 function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
-  // A real sign-in leaves the page for Google; the spinner covers the moment before it does.
-  const [busy, run] = useBusy();
+  // A real sign-in leaves the page for Google, so the spinner stays on until it does.
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    // Back from Google can restore this page from cache, spinner and all.
+    const onShow = (e) => { if (e.persisted) setBusy(false); };
+    window.addEventListener("pageshow", onShow);
+    return () => window.removeEventListener("pageshow", onShow);
+  }, []);
+  const login = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const { error } = await onLogin();
+      if (error) setBusy(false);
+    } catch {
+      setBusy(false);
+    }
+  };
   return (
     <Shell theme={theme} look={look}>
       <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} className="dp-corner" />
@@ -1620,7 +1635,7 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
           <p>Write in text, share photos, post video. Reading needs no account. Posting does.</p>
         </div>
         <div className="dp-stack">
-          <button type="button" className="dp-oauth" data-solid="true" aria-busy={busy} onClick={() => run(onLogin, 0, 0)}><Busy busy={busy}>Continue with Google</Busy></button>
+          <button type="button" className="dp-oauth" data-solid="true" aria-busy={busy} onClick={login}><Busy busy={busy}>Continue with Google</Busy></button>
           <button type="button" className="dp-textlink" style={{ justifySelf: "start", fontSize: 16, marginTop: 12 }} onClick={onGuest}>Keep reading as a guest</button>
         </div>
       </main>
@@ -1630,11 +1645,13 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
 
 function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, isTaken }) {
   const [handle, setHandle] = useState(suggestion);
-  const [state, setState] = useState("idle"); // idle | invalid | reserved | checking | ok | taken
+  const [state, setState] = useState("idle"); // idle | invalid | reserved | checking | ok | taken | unchecked | unsaved
   const timer = useRef(null);
   const problem = handleProblem(handle);
   const reserved = !problem && RESERVED.includes(handle);
   const [saving, run] = useBusy();
+  const isTakenRef = useRef(isTaken);
+  isTakenRef.current = isTaken;
 
   // Format and reserved names are checked on every keystroke. Availability is a lookup
   // (user_profiles?username=eq.<handle>), debounced.
@@ -1645,16 +1662,22 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
     setState("checking");
     let live = true;
     timer.current = setTimeout(async () => {
-      const taken = await isTaken(handle);
-      if (live) setState(taken ? "taken" : "ok");
+      try {
+        const taken = await isTakenRef.current(handle);
+        if (live) setState(taken ? "taken" : "ok");
+      } catch {
+        if (live) setState("unchecked");
+      }
     }, 450);
     return () => { live = false; clearTimeout(timer.current); };
-  }, [handle, problem, reserved, isTaken]);
+  }, [handle, problem, reserved]);
 
   const status = state === "taken" ? "That handle is taken. Try another."
     : state === "reserved" ? "That handle is reserved. Try another."
     : state === "ok" ? `@${handle} is available.`
     : state === "checking" ? <><Spinner /> Checking</>
+    : state === "unchecked" ? "Couldn't check that handle. Edit it to try again."
+    : state === "unsaved" ? "Couldn't save your handle. Try again."
     : problem || "Use 3 to 30 letters, numbers, dots or underscores.";
 
   return (
@@ -1673,7 +1696,26 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
           </div>
           <p className="dp-status" data-state={state} role="status">{status}</p>
         </div>
-        <button type="button" className="dp-primary" disabled={state !== "ok"} aria-busy={saving} onClick={() => run(async () => { const err = await onConfirm(handle); if (err) setState(err.code === "23505" ? "taken" : "invalid"); }, 0, 0)}><Busy busy={saving}>Continue</Busy></button>
+        <button type="button" className="dp-primary" disabled={state !== "ok" && state !== "unsaved"} aria-busy={saving} onClick={() => run(async () => { const err = await onConfirm(handle); if (err) setState(err.code === "23505" ? "taken" : "unsaved"); }, 0, 0)}><Busy busy={saving}>Continue</Busy></button>
+      </main>
+    </Shell>
+  );
+}
+
+function ProfileError({ theme, setTheme, look, setLook, onRetry, onSignOut }) {
+  const [busy, run] = useBusy();
+  return (
+    <Shell theme={theme} look={look}>
+      <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} className="dp-corner" />
+      <main className="dp-auth">
+        <div style={{ display: "grid", gap: 16 }} role="alert">
+          <h1>Couldn't load your profile</h1>
+          <p>You're signed in, but we couldn't reach your profile. Check your connection and try again.</p>
+        </div>
+        <div className="dp-stack">
+          <button type="button" className="dp-primary" aria-busy={busy} onClick={() => run(onRetry, 0, 0)}><Busy busy={busy}>Try again</Busy></button>
+          <button type="button" className="dp-textlink" style={{ justifySelf: "start", fontSize: 16, marginTop: 12 }} onClick={onSignOut}>Sign out</button>
+        </div>
       </main>
     </Shell>
   );
@@ -1684,8 +1726,8 @@ export default function App() {
   const [theme, setTheme] = useState("light");
   const [look, setLookState] = useState(DEFAULT_LOOK);
   const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
-  const { session, profile, loading, signInWithGoogle, signOut, isUsernameTaken, createProfile } = useAuth();
-  const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
+  const { session, profile, profileError, retryProfile, loading, signInWithGoogle, signOut, isUsernameTaken, createProfile } = useAuth();
+  const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | error | guest | authed
   const [username, setUsername] = useState(null);
   const [suggestion, setSuggestion] = useState("");
   const [posts, setPosts] = useState(SEED);
@@ -1735,12 +1777,13 @@ export default function App() {
   useEffect(() => {
     if (loading) return;
     if (session && profile) { setUsername(profile.username); setAuth("authed"); }
+    else if (session && profileError) setAuth("error");
     else if (session) {
       const m = session.user.user_metadata || {};
       setSuggestion(String(m.name || m.full_name || session.user.email || "user").split("@")[0].toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 20) || "user");
       setAuth("handle");
-    } else setAuth((a) => (a === "authed" || a === "handle" ? "login" : a));
-  }, [loading, session, profile]);
+    } else setAuth((a) => (a === "authed" || a === "handle" || a === "error" ? "login" : a));
+  }, [loading, session, profile, profileError]);
 
   useEffect(() => {
     if (!toast) return;
@@ -1755,6 +1798,9 @@ export default function App() {
       <SignIn theme={theme} setTheme={setTheme} look={look} setLook={setLook} onGuest={() => setAuth("guest")}
         onLogin={signInWithGoogle} />
     );
+  }
+  if (auth === "error") {
+    return <ProfileError theme={theme} setTheme={setTheme} look={look} setLook={setLook} onRetry={retryProfile} onSignOut={() => { signOut(); setAuth("login"); }} />;
   }
   if (auth === "handle") {
     return <ChooseHandle theme={theme} setTheme={setTheme} look={look} setLook={setLook} suggestion={suggestion} isTaken={isUsernameTaken} onConfirm={createProfile} />;
