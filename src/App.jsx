@@ -2,9 +2,11 @@ import React, { useState, useRef, useEffect } from "react";
 import {
   Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
-  Film, Images, Volume2, VolumeX, Share2, ArrowLeft,
+  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, LayoutGrid, LayoutList, CircleUser, LogOut,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
+import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, blogTitle, fetchBlog, saveBlog } from "./blog.js";
+import { BlogEffect, EFFECTS, EFFECTS_CSS } from "./effects.jsx";
 
 /*
   strayblog.
@@ -184,10 +186,6 @@ button[aria-busy="true"] > .dp-spin{position:absolute;inset:0;margin:auto}
 button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-follow{height:38px;padding:0 var(--s4);border-radius:var(--r-btn);background:var(--ink);color:var(--bg);font-size:15px;font-weight:600;white-space:nowrap;border:1px solid var(--ink)}
 .dp-follow[aria-pressed="true"]{background:transparent;color:var(--ink);border-color:var(--rule)}
-.dp-pill{display:inline-block;font-size:13px;padding:2px 9px;border-radius:999px;background:var(--soft);color:var(--ink2);margin-left:var(--s2);vertical-align:middle;font-family:var(--sans);font-weight:500;letter-spacing:0}
-.dp-ptabs{display:flex;gap:var(--s5);border-bottom:1px solid var(--rule);margin-top:var(--s4)}
-.dp-ptabs button{padding:var(--s2) 0;color:var(--ink3);border-bottom:2px solid transparent;margin-bottom:-1px;font-size:15px}
-.dp-ptabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--ink)}
 .dp-list{list-style:none;margin:0;padding:0}
 .dp-li{display:flex;align-items:center;gap:var(--s3);border-bottom:1px solid var(--rule)}
 .dp-li-main{flex:1;min-width:0;display:grid;gap:2px;padding:var(--s3) 0;text-align:left}
@@ -253,9 +251,10 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-scrim{position:fixed;inset:0;z-index:40;display:flex;justify-content:center;background:rgba(12,14,18,.5)}
 .dp-sheet{width:100%;max-width:660px;height:100%;overflow:auto;background:var(--bg);display:flex;flex-direction:column}
 @media (min-width:760px){.dp-scrim{align-items:center}.dp-sheet{height:auto;max-height:88vh;border-radius:var(--r-lg)}}
-.dp-sheet-h{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:var(--s3) var(--s4);background:var(--bg)}
-.dp-sheet .dp-tabs{padding:0 var(--s4)}
-.dp-sheet-b{padding:var(--s5) var(--s4) var(--s6);display:grid;gap:var(--s4);align-content:start}
+.dp-sheet-f{position:sticky;bottom:0;z-index:6;display:flex;justify-content:flex-end;align-items:center;gap:var(--s5);padding:var(--s3) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom,0px));background:var(--bg);border-top:1px solid var(--rule)}
+.dp-sheet-f .dp-hintline{margin:0 auto 0 0}
+.dp-sheet .dp-tabs{flex:none;padding:var(--s2) var(--s4) 0}
+.dp-sheet-b{flex:1 0 auto;padding:var(--s5) var(--s4) var(--s6);display:grid;gap:var(--s4);align-content:start}
 .dp-in-title{font-family:var(--display);font-size:30px;font-weight:600;line-height:1.2;letter-spacing:-0.015em}
 .dp-in-body{font-family:var(--serif);font-size:19px;line-height:1.62;min-height:9.7em;resize:none;display:block;overflow:hidden}
 /* the caret marks focus in the writing fields; a ring hugging the text reads as a box */
@@ -289,22 +288,71 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-file-a button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
 .dp-file-a button:disabled{opacity:.25}
 
-/* profile */
+/* page headings, blog */
 .dp-prof-h{display:flex;justify-content:space-between;align-items:flex-start;padding:var(--s5) 0 var(--s4)}
 .dp-handle-lg{font-family:var(--display);font-size:36px;font-weight:600;letter-spacing:-0.02em;line-height:1.1}
 .dp-ink3{color:var(--ink3);font-size:15px;margin-top:var(--s1)}
-.dp-setting{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);padding:var(--s4) 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:15px;cursor:pointer;position:relative}
+.dp-setting{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);font-size:14px;color:var(--ink2);cursor:pointer;position:relative}
 .dp-setting input{position:absolute;opacity:0;width:1px;height:1px}
 .dp-switch{flex:none;position:relative;width:40px;height:24px;border-radius:12px;background:var(--rule);transition:background .15s}
 .dp-switch::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:var(--bg);transition:transform .15s}
 .dp-setting input:checked+.dp-switch{background:var(--ink)}
 .dp-setting input:checked+.dp-switch::after{transform:translateX(16px)}
 .dp-setting input:focus-visible+.dp-switch{outline:2px solid var(--accent);outline-offset:2px}
-.dp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s1);margin-top:var(--s5)}
+.dp-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s1)}
 .dp-tile{position:relative;aspect-ratio:1/1;background:var(--soft);overflow:hidden;border-radius:var(--r-md)}
 .dp-tile img,.dp-tile video{width:100%;height:100%;object-fit:cover;display:block}
 .dp-tile-text{display:block;padding:var(--s3);font-family:var(--serif);font-size:14px;line-height:1.3;color:var(--ink);overflow:hidden;max-height:100%}
 .dp-badge{position:absolute;top:7px;right:7px;color:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+
+/* A blog: its name and Follow are in the top bar. Your own has a side column with Customise
+   and friends; below 900px that sits between the description and the posts. */
+.dp-blogname{flex:1;min-width:0;display:flex;align-items:center;gap:var(--s3);padding-right:var(--s3)}
+.dp-blogname .dp-follow{flex:none;height:32px;padding:0 var(--s3);font-size:14px}
+.dp-wordmark[data-blog]{min-width:0;margin:0;line-height:1.2}
+.dp-wordmark[data-blog] button{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;max-width:100%;overflow-wrap:anywhere;padding:.15em 0 .2em}
+.dp-wordmark[data-long="true"]{font-size:18px}
+@media (max-width:759px){
+  .dp-blogname:has(.dp-follow) .dp-wordmark{font-size:19px}
+  .dp-blogname:has(.dp-follow) .dp-wordmark[data-long="true"]{font-size:15px}
+}
+.dp-blog{display:grid;gap:var(--s5);padding-top:var(--s4)}
+.dp-blog>*{min-width:0}
+.dp-blog-desc{font-family:var(--serif);font-size:18px;line-height:1.55;color:var(--ink2);max-width:34em;white-space:pre-wrap;overflow-wrap:anywhere}
+.dp-side{display:grid;gap:var(--s4);align-content:start}
+.dp-side>.dp-follow{justify-self:start}
+.dp-side-h{font-size:14px;font-weight:600;margin-bottom:var(--s1)}
+.dp-side-h span{font-weight:400;color:var(--ink3)}
+.dp-side-p{font-size:14px;color:var(--ink3)}
+.dp-friends{list-style:none;display:flex;flex-wrap:wrap;column-gap:var(--s4)}
+.dp-friends button{padding:var(--s1) 0;font-size:15px;color:var(--ink2);max-width:100%;overflow-wrap:anywhere}
+.dp-friends button:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
+@media (min-width:900px){
+  .dp[data-look] :is(.dp-top-in,.dp-wrap)[data-blog="true"]{max-width:960px}
+  .dp-blog[data-own="true"]{grid-template-columns:minmax(0,1fr) 200px;grid-template-rows:auto 1fr;column-gap:var(--s7)}
+  .dp-side{grid-area:1/2/span 2;gap:var(--s5)}
+  .dp-blog[data-own="true"] .dp-blog-desc{grid-area:1/1}
+  .dp-blog[data-own="true"] .dp-blog-posts{grid-column:1;grid-row:2}
+  .dp-blog[data-own="true"][data-desc="false"] .dp-blog-posts{grid-row:1/span 2}
+  .dp-side>.dp-follow{justify-self:stretch;text-align:center}
+  .dp-friends{display:grid}
+}
+
+/* customise */
+.dp-field{display:grid;gap:var(--s2);border:0;margin:0;padding:0;min-width:0}
+.dp-field>:is(label,legend){font-size:14px;font-weight:600;padding:0}
+.dp-field>legend{margin-bottom:var(--s2)}
+.dp-field>:is(input,textarea){padding:var(--s2) var(--s3);border:1px solid var(--rule);border-radius:var(--r-btn);font-size:16px}
+.dp-field textarea{display:block;resize:vertical}
+.dp-choices{display:grid;grid-template-columns:1fr 1fr;gap:var(--s3)}
+.dp-choices[data-three]{grid-template-columns:1fr}
+@media (min-width:600px){.dp-choices[data-three]{grid-template-columns:repeat(3,1fr)}.dp-choices[data-four]{grid-template-columns:repeat(4,1fr)}}
+.dp-choice{position:relative;display:grid;gap:var(--s1);align-content:start;padding:var(--s3);border:1px solid var(--rule);border-radius:var(--r-md);cursor:pointer;font-size:15px}
+.dp-choice[data-row]{display:flex;align-items:center;gap:var(--s3);line-height:1.25}
+.dp-choice small{font-size:13px;color:var(--ink3)}
+.dp-choice:hover{border-color:var(--ink3)}
+.dp-choice:has(input:checked){border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+.dp-choice:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
 
 /* viewer */
 .dp-story{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column}
@@ -387,7 +435,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-menu button[aria-checked="true"]{font-weight:600}
 .dp-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:60;background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:500}
 @media (min-width:760px){.dp-toast{bottom:var(--s6)}}
-` + PALETTE_CSS;
+` + PALETTE_CSS + EFFECTS_CSS;
 
 // ------------------------------------------------------------------ data ----
 const FORMATS = [
@@ -594,7 +642,7 @@ function pop(el, kind) {
   el.setAttribute("data-pop", kind);
 }
 
-// /p/:id post, /u/:handle profile, /t/:tag tag page, /topics subscribed tags
+// /p/:id post, /u/:handle blog, /t/:tag tag page, /topics subscribed tags
 function routeFromPath() {
   const p = window.location.pathname;
   let m;
@@ -630,9 +678,11 @@ const tagPath = (t) => `/t/${encodeURIComponent(t)}`;
 
 // Who is who in the mock. Counts exclude you; followsYou decides whether a follow becomes a friendship.
 const PEOPLE = {
-  nightwire: { followers: 1840, following: 212, followsYou: true },
+  nightwire: { followers: 1840, following: 212, followsYou: true,
+    blog: { name: "Night Wire", description: "Notes from the on-call rota. Mostly about what broke.", layout: "feed", palette: "heather", effect: "rain" } },
   hanbit: { followers: 932, following: 301, followsYou: true },
-  "lin.draws": { followers: 5120, following: 88, followsYou: true },
+  "lin.draws": { followers: 5120, following: 88, followsYou: true,
+    blog: { name: "Lin Draws Buildings", description: "One pen, two hours, whatever is across the street.", layout: "grid", effect: "leaves" } },
   paperweight: { followers: 410, following: 390, followsYou: false },
   "corvid.exposures": { followers: 2210, following: 140, followsYou: false },
   "tidepool.notes": { followers: 260, following: 75, followsYou: false },
@@ -1160,10 +1210,6 @@ function Composer({ onClose, onPublish }) {
   return (
     <div className="dp-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="dp-sheet" role="dialog" aria-modal="true" aria-label="New post">
-        <div className="dp-sheet-h">
-          <button type="button" className="dp-quiet" disabled={publishing} onClick={onClose}>Cancel</button>
-          <button type="button" className="dp-primary" disabled={!valid} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
-        </div>
         <div className="dp-tabs" role="tablist">
           {FORMATS.map((f) => (
             <button key={f.key} type="button" role="tab" className="dp-tab" aria-selected={format === f.key} onClick={() => switchFormat(f.key)}>{f.label}</button>
@@ -1251,6 +1297,10 @@ function Composer({ onClose, onPublish }) {
 
           <TagInput tags={tags} setTags={setTags}
             detected={textTags({ title, body: format === "text" ? body : "", caption: format === "text" ? "" : caption })} />
+        </div>
+        <div className="dp-sheet-f">
+          <button type="button" className="dp-quiet" disabled={publishing} onClick={onClose}>Cancel</button>
+          <button type="button" className="dp-primary" disabled={!valid} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
         </div>
       </div>
     </div>
@@ -1366,75 +1416,176 @@ function Topics({ subs, posts, onUnsubscribe }) {
   );
 }
 
-// --------------------------------------------------------------- profile ----
-// One profile layout for everyone. Your own adds Log out, the Friends tab and the autoplay
-// setting; someone else's adds a Follow button when you are signed in.
-function Profile({ username, own = true, badge, follow, posts, autoplay, setAutoplay, onOpen, onLogout, onWrite, friends = [], postCountOf }) {
-  const [tab, setTab] = useState("posts");
-  const nav = React.useContext(Nav);
-  if (!own && !badge && !follow && posts.length === 0 && !PEOPLE[username]) {
-    return <div className="dp-row"><p className="dp-main dp-empty">There's no account called @{username}.</p></div>;
-  }
+// ------------------------------------------------------------------ blog ----
+const LAYOUTS = [
+  { id: "grid", name: "Grid", hint: "Tiles that open full screen", Icon: LayoutGrid },
+  { id: "feed", name: "Feed", hint: "Full posts, grouped by day", Icon: LayoutList },
+];
+
+function CustomiseBlog({ blog, username, onSave, onClose }) {
+  const [name, setName] = useState(blog.name || "");
+  const [description, setDescription] = useState(blog.description || "");
+  const [layout, setLayout] = useState(blog.layout);
+  const [palette, setPalette] = useState(blog.palette);
+  const [effect, setEffect] = useState(blog.effect);
+  const [failed, setFailed] = useState(false);
+  const [saving, run] = useBusy();
+  const close = () => { if (!saving) onClose(); };
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  const submit = (e) => {
+    e.preventDefault();
+    setFailed(false);
+    run(async () => {
+      try { await onSave({ name, description, layout, palette, effect }); } catch { setFailed(true); return; }
+      onClose();
+    }, 0, 0);
+  };
+
   return (
-    <div className="dp-row">
-      <div className="dp-main">
-        <div className="dp-prof-h">
+    <div className="dp-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <form className="dp-sheet" role="dialog" aria-modal="true" aria-labelledby="customise-h" onSubmit={submit}>
+        <BlogEffect id={effect} />
+        <div className="dp-sheet-b" style={{ gap: "var(--s5)" }}>
           <div>
-            <h1 className="dp-handle-lg">@{username}{badge ? <span className="dp-pill">{badge}</span> : null}</h1>
-            <p className="dp-ink3">{plural(posts.length, "post")}</p>
+            <h2 className="dp-gate-h" id="customise-h">Customise your blog</h2>
+            <p className="dp-hintline">Everyone who visits your blog sees these.</p>
           </div>
-          {own
-            ? <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
-            : follow}
-        </div>
-        {own && <div className="dp-ptabs" role="tablist">
-          <button type="button" role="tab" aria-selected={tab === "posts"} onClick={() => setTab("posts")}>Posts</button>
-          <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>Friends {friends.length}</button>
-        </div>}
-        {tab === "friends" ? (
-          friends.length === 0 ? (
-            <p className="dp-empty">No friends yet. When you and someone follow each other, they show up here.</p>
-          ) : (
-            <ul className="dp-list" aria-label="Friends">
-              {friends.map((h) => (
-                <li className="dp-li" key={h}>
-                  <button type="button" className="dp-li-main" onClick={() => nav.openUser(h)}>
-                    <b>@{h}</b>
-                    <span>{plural(postCountOf(h), "post")}</span>
-                  </button>
-                </li>
+          <div className="dp-field">
+            <label htmlFor="blog-name">Blog name</label>
+            <input id="blog-name" autoFocus value={name} maxLength={NAME_MAX} placeholder={blogTitle(DEFAULT_BLOG, username)}
+              readOnly={saving} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="dp-field">
+            <label htmlFor="blog-desc">Description</label>
+            <textarea id="blog-desc" rows={3} value={description} maxLength={DESCRIPTION_MAX} placeholder="What is your blog about?"
+              readOnly={saving} onChange={(e) => setDescription(e.target.value)} />
+          </div>
+          <fieldset className="dp-field" disabled={saving}>
+            <legend>Layout</legend>
+            <div className="dp-choices">
+              {LAYOUTS.map(({ id, name: label, hint, Icon }) => (
+                <label className="dp-choice" key={id}>
+                  <input type="radio" className="dp-hide" name="layout" value={id} checked={layout === id} onChange={() => setLayout(id)} />
+                  <Icon size={20} aria-hidden="true" />
+                  {label}
+                  <small>{hint}</small>
+                </label>
               ))}
-            </ul>
-          )
-        ) : (<>
-        {own && <label className="dp-setting">
-          <span>Play videos automatically when viewing posts</span>
-          <input type="checkbox" role="switch" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
-          <i className="dp-switch" aria-hidden="true" />
-        </label>}
+            </div>
+          </fieldset>
+          <fieldset className="dp-field" disabled={saving}>
+            <legend>Colour</legend>
+            <div className="dp-choices" data-three>
+              {PALETTES.map((p) => (
+                <label className="dp-choice" data-row key={p.id}>
+                  <input type="radio" className="dp-hide" name="palette" checked={palette === p.id} onChange={() => setPalette(p.id)} />
+                  <span className="dp-sw" aria-hidden="true"><i style={{ background: p.bg }} /><i style={{ background: p.ink }} /><i style={{ background: p.accent }} /></span>
+                  {p.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <fieldset className="dp-field" disabled={saving}>
+            <legend>Animation</legend>
+            <div className="dp-choices" data-four>
+              {EFFECTS.map((e) => (
+                <label className="dp-choice" data-row key={e.id}>
+                  <input type="radio" className="dp-hide" name="effect" checked={effect === e.id} onChange={() => setEffect(e.id)} />
+                  <span aria-hidden="true">{e.icon}</span>
+                  {e.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+        </div>
+        <div className="dp-sheet-f">
+          {failed && <p className="dp-hintline" data-err="true" role="alert">Couldn't save your changes. Try again.</p>}
+          <button type="button" className="dp-quiet" disabled={saving} onClick={close}>Cancel</button>
+          <button type="submit" className="dp-primary" aria-busy={saving}><Busy busy={saving}>Save</Busy></button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
+const FRIENDS_SHOWN = 8;
+function Friends({ friends }) {
+  const nav = React.useContext(Nav);
+  const [all, setAll] = useState(false);
+  return (
+    <section aria-labelledby="friends-h">
+      <h2 className="dp-side-h" id="friends-h">Friends <span>{friends.length}</span></h2>
+      {friends.length === 0
+        ? <p className="dp-side-p">When you and someone follow each other, they show up here.</p>
+        : (
+          <ul className="dp-friends">
+            {(all ? friends : friends.slice(0, FRIENDS_SHOWN)).map((h) => (
+              <li key={h}><button type="button" onClick={() => nav.openUser(h)}>@{h}</button></li>
+            ))}
+          </ul>
+        )}
+      {!all && friends.length > FRIENDS_SHOWN && <button type="button" className="dp-quiet" onClick={() => setAll(true)}>Show all</button>}
+    </section>
+  );
+}
+
+function PostGrid({ posts, onOpen }) {
+  return (
+    <div className="dp-grid">
+      {posts.map((p, i) => (
+        <button key={p.id} type="button" className="dp-tile" aria-label={p.title || `Open post ${i + 1}`} onClick={() => onOpen(i)}>
+          {p.format === "text"
+            ? <span className="dp-tile-text">{p.title || p.body.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`]|^> /gm, "")}</span>
+            : <Thumb item={p.items[0]} />}
+          {p.format === "video" || (p.format === "carousel" && p.items.length > 1) ? (
+            <span className="dp-badge">{p.format === "video" ? <Play size={16} fill="currentColor" /> : <Images size={16} />}</span>
+          ) : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Anyone's blog, laid out the way its owner chose. Its name and Follow are in the top bar.
+// Your own adds a side column with Customise, friends and the autoplay setting.
+function Blog({ username, own, blog, posts, entry, onOpen, onSave, onWrite, friends, autoplay, setAutoplay }) {
+  const [customising, setCustomising] = useState(false);
+  return (
+    <div className="dp-blog" data-own={own} data-desc={!!blog.description}>
+      {blog.description && <p className="dp-blog-desc">{blog.description}</p>}
+      {own && (
+        <aside className="dp-side" aria-label="Your blog">
+          <button type="button" className="dp-follow" onClick={() => setCustomising(true)}>Customise</button>
+          <Friends friends={friends} />
+          <label className="dp-setting">
+            <span>Autoplay videos</span>
+            <input type="checkbox" role="switch" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
+            <i className="dp-switch" aria-hidden="true" />
+          </label>
+        </aside>
+      )}
+      <div className="dp-blog-posts">
         {posts.length === 0 ? (
           own ? (
             <div className="dp-empty">
               <p>You haven't posted yet.</p>
               <button type="button" className="dp-textlink" onClick={onWrite}>Write your first post</button>
             </div>
-          ) : <p className="dp-empty">@{username} hasn't posted yet.</p>
-        ) : (
-          <div className="dp-grid">
-            {posts.map((p, i) => (
-              <button key={p.id} type="button" className="dp-tile" aria-label={p.title || `Open post ${i + 1}`} onClick={() => onOpen(i)}>
-                {p.format === "text"
-                  ? <span className="dp-tile-text">{p.title || p.body.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`]|^> /gm, "")}</span>
-                  : <Thumb item={p.items[0]} />}
-                {p.format === "video" || (p.format === "carousel" && p.items.length > 1) ? (
-                  <span className="dp-badge">{p.format === "video" ? <Play size={16} fill="currentColor" /> : <Images size={16} />}</span>
-                ) : null}
-              </button>
-            ))}
-          </div>
-        )}
-        </>)}
+          ) : <p className="dp-empty">Nothing posted here yet.</p>
+        ) : blog.layout === "feed" ? <DayFeed posts={posts} entry={entry} /> : <PostGrid posts={posts} onOpen={onOpen} />}
       </div>
+      {customising && <CustomiseBlog blog={blog} username={username} onSave={onSave} onClose={() => setCustomising(false)} />}
     </div>
   );
 }
@@ -1559,10 +1710,10 @@ function ThemeButton({ theme, setTheme, className = "" }) {
   );
 }
 
-function LookPicker({ look, setLook }) {
+// Open state for a menu in the top bar. A click outside or Escape closes it.
+function useMenu() {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
-  const cur = PALETTES.find((p) => p.id === look.palette) || PALETTES[0];
   useEffect(() => {
     if (!open) return;
     const away = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -1571,6 +1722,28 @@ function LookPicker({ look, setLook }) {
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
   }, [open]);
+  return { open, setOpen, ref };
+}
+
+function AccountMenu({ username, onLogout }) {
+  const { open, setOpen, ref } = useMenu();
+  return (
+    <div className="dp-pal" ref={ref}>
+      <button type="button" className="dp-icon" aria-label="Account" aria-expanded={open} onClick={() => setOpen(!open)}><CircleUser size={20} /></button>
+      {open && (
+        <div className="dp-menu">
+          <p className="dp-mh">Signed in as @{username}</p>
+          <button type="button" onClick={onLogout}><LogOut size={18} aria-hidden="true" />Log out</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// A blog sets its own colour (fixedColour), so there only the look can be changed.
+function LookPicker({ look, setLook, fixedColour }) {
+  const { open, setOpen, ref } = useMenu();
+  const cur = PALETTES.find((p) => p.id === look.palette) || PALETTES[0];
   return (
     <div className="dp-pal" ref={ref}>
       <button type="button" className="dp-icon" aria-label="Change look" aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -1585,24 +1758,25 @@ function LookPicker({ look, setLook }) {
             ))}
           </div>
           <h4 className="dp-mh">Colour</h4>
-          <div role="radiogroup" aria-label="Colour">
+          {fixedColour ? <p className="dp-mh">This blog sets its own colour.</p> : <div role="radiogroup" aria-label="Colour">
             {PALETTES.map((p) => (
               <button key={p.id} type="button" role="radio" aria-checked={p.id === look.palette} onClick={() => setLook({ palette: p.id })}>
                 <span className="dp-sw" aria-hidden="true"><i style={{ background: p.bg }} /><i style={{ background: p.ink }} /><i style={{ background: p.accent }} /></span>
                 {p.name}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
       )}
     </div>
   );
 }
-function Controls({ theme, setTheme, look, setLook, className = "" }) {
+function Controls({ theme, setTheme, look, setLook, fixedColour, className = "", children }) {
   return (
     <div className={`dp-controls ${className}`}>
-      <LookPicker look={look} setLook={setLook} />
+      <LookPicker look={look} setLook={setLook} fixedColour={fixedColour} />
       <ThemeButton theme={theme} setTheme={setTheme} />
+      {children}
     </div>
   );
 }
@@ -1731,7 +1905,7 @@ export default function App() {
   const [username, setUsername] = useState(null);
   const [suggestion, setSuggestion] = useState("");
   const [posts, setPosts] = useState(SEED);
-  const [view, setView] = useState(() => routeFromPath().view); // feed | profile | post | user | tag | topics
+  const [view, setView] = useState(() => routeFromPath().view); // feed | post | user | tag | topics
   const [arg, setArg] = useState(() => routeFromPath().arg); // post id, handle or tag
   const postId = view === "post" ? arg : null;
   const setPostId = (id) => setArg(id);
@@ -1741,6 +1915,7 @@ export default function App() {
   // Pages load once per session; going back to one you've seen is instant, as with a cached query.
   const loaded = useRef(new Set());
   const [, setLoadTick] = useState(0);
+  const [blogs, setBlogs] = useState({}); // handle -> settings, null (no such account) or "error"
   const [comments, setComments] = useState(SEED_COMMENTS);
   const [gateMsg, setGateMsg] = useState(null);
   const [saved, setSaved] = useState(() => new Set());
@@ -1753,15 +1928,20 @@ export default function App() {
   const authed = auth === "authed";
   const guest = auth === "guest";
   const pageKey = view === "post" || view === "user" || view === "tag" ? `${view}:${arg}`
-    : view === "profile" || view === "topics" ? (authed ? view : "feed") : "feed";
+    : view === "topics" && authed ? view : "feed";
   const pageLoading = (authed || guest) && !loaded.current.has(pageKey);
 
   useEffect(() => {
     if (!pageLoading) return;
     let live = true;
+    const done = () => { loaded.current.add(pageKey); setLoadTick((n) => n + 1); };
+    if (view === "user") {
+      fetchBlog(arg).catch(() => "error").then((b) => { if (!live) return; setBlogs((m) => ({ ...m, [arg]: b })); done(); });
+      return () => { live = false; };
+    }
     // A post page also fetches its comments, so it takes a little longer.
     const [min, max] = pageKey.startsWith("post:") ? [450, 750] : [300, 600];
-    wait(min, max).then(() => { if (!live) return; loaded.current.add(pageKey); setLoadTick((n) => n + 1); });
+    wait(min, max).then(() => { if (live) done(); });
     return () => { live = false; };
   }, [pageKey, pageLoading]);
 
@@ -1811,12 +1991,11 @@ export default function App() {
   const write = () => (authed ? setComposing(true) : gate("write a post"));
   const logout = () => { signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
-  const goProfile = () => { setView("profile"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const openPost = (id) => { setPostId(String(id)); setView("post"); pushPath(`/p/${id}`); window.scrollTo(0, 0); };
   const openUser = (h) => {
-    if (authed && h === username) { goProfile(); return; }
     setStory(null); setArg(h); setView("user"); pushPath(`/u/${h}`); window.scrollTo(0, 0);
   };
+  const goMyBlog = () => openUser(username);
   const openTag = (t) => { setStory(null); setArg(t); setView("tag"); pushPath(tagPath(t)); window.scrollTo(0, 0); };
   const goTopics = () => { setArg(null); setView("topics"); pushPath("/topics"); window.scrollTo(0, 0); };
   const toggleFollow = (h) => {
@@ -1859,30 +2038,59 @@ export default function App() {
   const friends = [...following].filter((h) => PEOPLE[h]?.followsYou).sort();
   const showTopics = authed && subs.size > 0;
 
-  const theirs = view === "user" ? live.filter((p) => handleOf(p) === arg) : [];
+  const ownBlog = view === "user" && authed && arg === username;
+  const blogPosts = view !== "user" ? [] : ownBlog ? own : live.filter((p) => handleOf(p) === arg);
+  const blogFailed = view === "user" && blogs[arg] === "error";
+  const blogExists = view === "user" && !pageLoading && !blogFailed && !!(blogs[arg] || ownBlog || PEOPLE[arg] || blogPosts.length);
+  const blog = blogExists ? blogs[arg] || { ...DEFAULT_BLOG, ...PEOPLE[arg]?.blog } : null;
+  const fixedColour = !!blog;
+  const shownLook = fixedColour ? { ...look, palette: blog.palette } : look;
+  const blogName = blog && blogTitle(blog, arg);
+  const blogBar = !!blog || (view === "user" && pageLoading); // the name is blank while it loads
+  const wide = blogBar && ownBlog; // room for the side column
+  const retryBlog = () => { loaded.current.delete(pageKey); setLoadTick((n) => n + 1); };
+  const customise = async (settings) => {
+    const b = await saveBlog(profile.id, settings);
+    setBlogs((m) => ({ ...m, [username]: b }));
+    setToast("Blog updated");
+  };
   const nav = { openUser, openTag };
 
   return (
     <Nav.Provider value={nav}>
-    <Shell theme={theme} look={look}>
+    <Shell theme={theme} look={shownLook}>
+      {blog && <BlogEffect id={blog.effect} />}
       <header className="dp-top">
-        <div className="dp-top-in">
-          <button type="button" className="dp-wordmark" onClick={goFeed}>strayblog</button>
+        <div className="dp-top-in" data-blog={wide}>
+          {blogBar ? (
+            <div className="dp-blogname">
+              <h1 className="dp-wordmark" data-blog data-long={!!blogName && blogName.length > 18}>
+                {blogName && <button type="button" title={blogName} onClick={() => window.scrollTo(0, 0)}>{blogName}</button>}
+              </h1>
+              {blog && authed && !ownBlog && (
+                <button type="button" className="dp-follow" aria-pressed={following.has(arg)} title={following.has(arg) ? "Unfollow" : undefined} onClick={() => toggleFollow(arg)}>
+                  {following.has(arg) ? (PEOPLE[arg]?.followsYou ? "Friends" : "Following") : PEOPLE[arg]?.followsYou ? "Follow back" : "Follow"}
+                </button>
+              )}
+            </div>
+          ) : <button type="button" className="dp-wordmark" onClick={goFeed}>strayblog</button>}
           <div className="dp-right">
             <nav className="dp-nav" aria-label="Main">
               <button type="button" className="dp-link" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
               <button type="button" className="dp-link" onClick={write}>Write</button>
               {showTopics && <button type="button" className="dp-link" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
               {authed
-                ? <button type="button" className="dp-link" aria-current={view === "profile" ? "page" : undefined} onClick={goProfile}>Profile</button>
+                ? <button type="button" className="dp-link" aria-current={ownBlog ? "page" : undefined} onClick={goMyBlog}>My Blog</button>
                 : <button type="button" className="dp-link" onClick={goLogin}>Sign in</button>}
             </nav>
-            <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} />
+            <Controls theme={theme} setTheme={setTheme} look={shownLook} setLook={setLook} fixedColour={fixedColour}>
+              {authed && <AccountMenu username={username} onLogout={logout} />}
+            </Controls>
           </div>
         </div>
       </header>
 
-      <main className="dp-wrap" aria-busy={pageLoading}>
+      <main className="dp-wrap" data-blog={wide} aria-busy={pageLoading}>
         {pageLoading ? (
           <div className="dp-row"><div className="dp-main dp-loading"><Spinner label="Loading" /></div></div>
         ) : view === "post" ? (
@@ -1902,21 +2110,25 @@ export default function App() {
               )}
             </div>
           </div>
-        ) : view === "user" && !(authed && arg === username) ? (
-          <Profile own={false} username={arg} posts={theirs}
-            badge={authed && following.has(arg) && PEOPLE[arg]?.followsYou ? "Friends" : authed && PEOPLE[arg]?.followsYou ? "Follows you" : null}
-            follow={authed && PEOPLE[arg] ? (
-              <button type="button" className="dp-follow" aria-pressed={following.has(arg)} onClick={() => toggleFollow(arg)}>
-                {following.has(arg) ? "Following" : PEOPLE[arg].followsYou ? "Follow back" : "Follow"}
-              </button>
-            ) : null}
-            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} />
+        ) : blogFailed ? (
+          <div className="dp-row">
+            <div className="dp-main dp-empty" role="alert">
+              <p>Couldn't load this blog.</p>
+              <button type="button" className="dp-textlink" onClick={retryBlog}>Try again</button>
+            </div>
+          </div>
+        ) : view === "user" && !blog ? (
+          <div className="dp-row"><p className="dp-main dp-empty">There's no account called @{arg}.</p></div>
+        ) : view === "user" ? (
+          <Blog key={arg} username={arg} own={ownBlog} blog={blog} posts={blogPosts} entry={entry}
+            onOpen={(i) => { setStoryPosts(blogPosts); setStory(i); }}
+            onSave={customise} onWrite={write} friends={friends} autoplay={autoplay} setAutoplay={setAutoplay} />
         ) : view === "tag" ? (
           <TagPage tag={arg} posts={live.filter((p) => postTags(p).includes(arg))}
             subscribed={subs.has(arg)} onSubscribe={() => toggleSub(arg)} entry={entry} />
         ) : view === "topics" && authed ? (
           <Topics subs={subs} posts={live} onUnsubscribe={toggleSub} />
-        ) : view === "feed" || !authed ? (
+        ) : (
           <>
             {guest && (
               <div className="dp-row">
@@ -1944,11 +2156,6 @@ export default function App() {
               <div className="dp-row"><p className="dp-main dp-empty">No posts yet.</p></div>
             )}
           </>
-        ) : (
-          <Profile username={username} posts={own} autoplay={autoplay} setAutoplay={setAutoplay}
-            onOpen={(i) => { setStoryPosts(own); setStory(i); }} onLogout={logout} onWrite={write}
-            friends={friends}
-            postCountOf={(h) => live.filter((p) => handleOf(p) === h).length} />
         )}
       </main>
 
@@ -1957,7 +2164,7 @@ export default function App() {
         <button type="button" onClick={write}>Write</button>
         {showTopics && <button type="button" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
         {authed
-          ? <button type="button" aria-current={view === "profile" ? "page" : undefined} onClick={goProfile}>Profile</button>
+          ? <button type="button" aria-current={ownBlog ? "page" : undefined} onClick={goMyBlog}>My Blog</button>
           : <button type="button" onClick={goLogin}>Sign in</button>}
       </nav>
 
@@ -1966,7 +2173,7 @@ export default function App() {
           onPublish={(p) => {
             const pending = p.format !== "text"; // text has no files to upload
             setPosts((ps) => [{ ...p, status: pending ? "pending_upload" : "posted" }, ...ps]);
-            setComposing(false); setView("feed"); window.scrollTo(0, 0);
+            setComposing(false); goFeed();
             if (pending) {
               setToast("Uploading");
               setTimeout(() => { setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, status: "posted" } : x))); setToast("Published"); }, 3000);

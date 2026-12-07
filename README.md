@@ -38,6 +38,10 @@ npm run build
 
 `buildThreads()` groups the flat comment list into threads with one level of indentation, like YouTube. A deleted comment stays in the list (`deleted: true`, text blank), so it keeps its place and its replies stay under it. The UI shows "This comment was deleted." Matches the API: `delete_comment` blanks the text and the row stays readable.
 
+### Blogs
+
+`/u/<username>` is a user's blog; My Blog in the nav opens your own. The owner's Customise button sets the blog name, description, layout (grid or feed), colour and animation, and every visitor sees the result. The colour defaults to Mist green; light or dark is up to the visitor. Animations (`src/effects.jsx`) are CSS only, play behind the posts, and are hidden for visitors whose system asks for reduced motion. These are real Supabase reads and writes (`src/blog.js`) on `user_blog_settings`, one optional row per user, where no row means defaults. A new customisation option is a new column there. Posts, follows and friends on the page are still mocked.
+
 ### Saves
 
 The bookmark button maps to `user_saves (user_id, post_id, save_folder_id, created_at)`. `save_folder_id` points at `save_folders (id, name, user_id, created_at, updated_at)`. There is no folder picker yet, so saves go in with no folder.
@@ -93,8 +97,8 @@ npx supabase db push --remote --dry-run
 
 | Caller | Allowed |
 |---|---|
-| anon | read profiles, posted posts, media, stats, tags, comments (deleted ones are blank), follows, friends |
-| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; never changes); insert text posts; edit title/content/caption; comment; like; save (private) and organise saves in folders; follow; subscribe to tags (private); set tags on own posts; `delete_post`, `delete_comment` |
+| anon | read profiles, blog settings, posted posts, media, stats, tags, comments (deleted ones are blank), follows, friends |
+| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; never changes); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private) and organise saves in folders; follow; subscribe to tags (private); set tags on own posts; `delete_post`, `delete_comment` |
 | service_role (Vercel functions) | `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post`, `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
 
 Allowed values for `type`, `status`, `kind` and `relationship` are plain text, checked in code (`prepare_post` checks type, kind and mime).
@@ -142,6 +146,7 @@ There is no separate backend for plain CRUD. Supabase turns the tables into a RE
 |---|---|
 | Feed, post page, comments, stats | `select` on tables (no functions, no views) |
 | Create profile, text post, comment, like, save, folder, follow, tag subscription | `insert` on the table |
+| Customise blog | upsert on `user_blog_settings` |
 | Friends list, posts with a tag | `select` on `user_friends`, `post_tags` |
 | Edit post (title/content/caption/tags), edit comment, rename folder, move a save | `update`, limited to those columns |
 | Unlike, unsave, unfollow, unsubscribe, delete folder | `delete` on the table |

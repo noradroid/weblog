@@ -1,4 +1,4 @@
-# Untested: written against the supabase/setup-cli docs, never run.
+# Pull requests run the database tests. Pushes to master run them too, then apply new migrations to production.
 name: supabase
 
 on:
@@ -10,8 +10,11 @@ on:
 
 jobs:
   test:
-    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    env:
+      # config.jsonc reads these; the tests never sign in with Google.
+      GOOGLE_OAUTH_CLIENT_ID: ci
+      GOOGLE_OAUTH_CLIENT_SECRET: ci
     steps:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
@@ -22,6 +25,7 @@ jobs:
       - run: supabase db lint --fail-on error
 
   deploy:
+    needs: test
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     environment: production
@@ -35,4 +39,4 @@ jobs:
         with:
           version: latest
       - run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
-      - run: supabase db push --yes
+      - run: supabase db push --remote --yes
