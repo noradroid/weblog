@@ -66,6 +66,8 @@ supabase test db
 supabase db reset        # re-run all migrations + seed
 ```
 
+SSO is off unless `VITE_SSO_ENABLED=true`. With it off, the dev server skips Google sign-in: "Continue with Google" signs you in inside the browser only, without going to Google, and sends nothing to Supabase, so it also runs without `VITE_SUPABASE_URL`. Builds fail unless it is `true`, so set `VITE_SSO_ENABLED=true` in Vercel's environment variables (Production and Preview).
+
 ### Hosted project
 
 Login

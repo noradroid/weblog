@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "./supabase.js";
+import { DEV_BYPASS, DevAuthProvider } from "./devAuth.jsx";
 
 const AuthContext = createContext(null);
 export const useAuth = () => useContext(AuthContext);
@@ -19,6 +20,11 @@ async function fetchProfile(session) {
 }
 
 export function AuthProvider({ children }) {
+  if (DEV_BYPASS) return <DevAuthProvider Context={AuthContext}>{children}</DevAuthProvider>;
+  return <SupabaseAuthProvider>{children}</SupabaseAuthProvider>;
+}
+
+function SupabaseAuthProvider({ children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   // The lookup failed, so a null profile doesn't mean the user has no handle.
