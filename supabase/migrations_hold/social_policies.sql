@@ -3,80 +3,16 @@
 -- Revoke everything first, then grant only what the browser needs.
 -- service_role (used by the Vercel functions) bypasses RLS.
 
-alter table public.posts              enable row level security;
-alter table public.post_media          enable row level security;
-alter table public.post_stats          enable row level security;
-alter table public.comments            enable row level security;
-alter table public.post_user_likes     enable row level security;
-alter table public.comment_user_likes  enable row level security;
-alter table public.user_connections    enable row level security;
+alter table public.comments           enable row level security;
+alter table public.post_user_likes    enable row level security;
+alter table public.comment_user_likes enable row level security;
+alter table public.user_connections   enable row level security;
 
-revoke all on public.posts, public.post_media, public.post_stats,
-              public.comments, public.post_user_likes, public.comment_user_likes,
-              public.user_connections
+revoke all on public.comments, public.post_user_likes, public.comment_user_likes, public.user_connections
   from anon, authenticated;
-
--- posts: posted posts are public, pending ones only to the author.
--- Clients may insert plain text posts directly. Media posts go through prepare_post().
--- Clients may edit title/content/caption. Deleting goes through delete_post().
-grant select on public.posts to anon, authenticated;
-grant insert (user_id, type, status, title, content, tags) on public.posts to authenticated;
-grant update (title, content, caption, tags) on public.posts to authenticated;
-
-create policy posts_select on public.posts
-  for select to anon, authenticated
-  using (deleted_at is null and (status = 'posted' or user_id = (select auth.uid())));
-
-create policy posts_insert_text on public.posts
-  for insert to authenticated
-  with check (
-    user_id = (select auth.uid())
-    and type = 'text'
-    and status = 'posted'
-    and content is not null
-  );
-
-create policy posts_update_own on public.posts
-  for update to authenticated
-  using (user_id = (select auth.uid()) and deleted_at is null and status = 'posted')
-  with check (user_id = (select auth.uid()));
-
--- post_media / post_stats / post_tags: read only, and only for posts the caller can see.
-grant select on public.post_media, public.post_stats to anon, authenticated;
-
-alter table public.post_tags enable row level security;
-revoke all on public.post_tags from anon, authenticated;
-grant select on public.post_tags to anon, authenticated;
-create policy post_tags_select on public.post_tags
-  for select to anon, authenticated
-  using (exists (select 1 from public.posts p where p.id = post_tags.post_id));
 
 -- user_friends is a security_invoker view over user_connections, so the follow policies apply.
 grant select on public.user_friends to anon, authenticated;
-
--- user_tag_subscriptions: private to the user.
-alter table public.user_tag_subscriptions enable row level security;
-revoke all on public.user_tag_subscriptions from anon, authenticated;
-grant select, delete on public.user_tag_subscriptions to authenticated;
-grant insert (user_id, tag) on public.user_tag_subscriptions to authenticated;
-create policy user_tag_subscriptions_select on public.user_tag_subscriptions
-  for select to authenticated using (user_id = (select auth.uid()));
-create policy user_tag_subscriptions_insert on public.user_tag_subscriptions
-  for insert to authenticated with check (user_id = (select auth.uid()));
-create policy user_tag_subscriptions_delete on public.user_tag_subscriptions
-  for delete to authenticated using (user_id = (select auth.uid()));
-
-create policy post_media_select on public.post_media
-  for select to anon, authenticated
-  using (
-    deleted_at is null
-    and replaces_media_id is null   -- a swapped-in file stays hidden until the post edit is committed
-    and exists (select 1 from public.posts p where p.id = post_media.post_id)
-  );
-
-create policy post_stats_select on public.post_stats
-  for select to anon, authenticated
-  using (exists (select 1 from public.posts p where p.id = post_stats.post_id));
 
 -- A policy on comments cannot query comments directly (Postgres reports infinite recursion),
 -- so the "parent is a live comment on the same post" check lives in a security definer helper.
@@ -98,12 +34,10 @@ grant select on public.comments to anon, authenticated;
 grant insert (post_id, parent_comment_id, user_id, comment) on public.comments to authenticated;
 grant update (comment) on public.comments to authenticated;
 
+-- Deleted comments stay readable (text blanked) so replies keep their place.
 create policy comments_select on public.comments
   for select to anon, authenticated
-  using (
-    deleted_at is null
-    and exists (select 1 from public.posts p where p.id = comments.post_id)
-  );
+  using (exists (select 1 from public.posts p where p.id = comments.post_id));
 
 create policy comments_insert on public.comments
   for insert to authenticated
@@ -161,3 +95,30 @@ create policy user_connections_insert on public.user_connections
   for insert to authenticated with check (user_a_id = (select auth.uid()));
 create policy user_connections_delete on public.user_connections
   for delete to authenticated using (user_a_id = (select auth.uid()));
+
+-- delete_comment: owner-only soft delete. The row stays and its text is blanked.
+create function public.delete_comment(p_comment_id uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  update public.comments
+     set deleted_at = now(), comment = ''
+   where id = p_comment_id and user_id = (select auth.uid()) and deleted_at is null;
+  if not found then
+    raise exception 'comment not found' using errcode = 'PT404';
+  end if;
+end;
+$$;
+
+-- Supabase grants execute on new functions to anon/authenticated by default.
+revoke execute on function
+  public.post_likes_count(), public.comment_likes_count(), public.comments_count(),
+  public.is_live_comment_on_post(uuid, uuid), public.delete_comment(uuid)
+from public, anon, authenticated;
+grant execute on function
+  public.delete_comment(uuid),
+  public.is_live_comment_on_post(uuid, uuid)  -- used by the comments insert policy
+to authenticated;

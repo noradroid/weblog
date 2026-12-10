@@ -1,4 +1,5 @@
 -- comments, likes, connections, and the counters kept by triggers.
+-- Held: needs posts (posts migrations) first.
 
 create table public.comments (
   id                uuid primary key default gen_random_uuid(),
@@ -11,7 +12,11 @@ create table public.comments (
   updated_at        timestamptz not null default now(),
   deleted_at        timestamptz,
 
-  constraint comments_comment_len check (char_length(comment) between 1 and 2000),
+  -- A deleted comment keeps its row (replies keep their parent, the client shows "This comment was
+  -- deleted.") with its text blanked.
+  constraint comments_comment_len check (
+    (deleted_at is not null and comment = '') or char_length(comment) between 1 and 2000
+  ),
   constraint comments_id_post_key unique (id, post_id),
   -- A reply must belong to the same post as its parent.
   constraint comments_parent_fk foreign key (parent_comment_id, post_id)
@@ -67,15 +72,6 @@ select a.user_a_id as user_id,
   join public.user_connections b
     on b.user_a_id = a.user_b_id and b.user_b_id = a.user_a_id and b.relationship = 'follows'
  where a.relationship = 'follows';
-
--- Tags a user subscribes to. Private to the user.
-create table public.user_tag_subscriptions (
-  user_id    uuid not null references public.user_profiles (id),
-  tag        text not null,
-  created_at timestamptz not null default now(),
-  primary key (user_id, tag),
-  constraint user_tag_subscriptions_format check (public.is_valid_tag(tag))
-);
 
 -- Counters. Security definer because clients have no write access to the counter columns.
 

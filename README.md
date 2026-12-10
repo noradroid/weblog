@@ -1,13 +1,13 @@
 # weblog
 
-A responsive web microblog. React + Vite frontend, Supabase (Postgres, Auth) for data and sign-in, Vercel functions for uploads, object storage for media.
+A responsive web microblog. React + Vite frontend, Supabase (Postgres, Auth, Storage) for data, sign-in and media, Vercel functions for uploads.
 
 ```
 frontend/    React + Vite app, on mock data for now
 supabase/    config, migrations, pgTAP tests (the whole backend schema as code)
 ```
 
-Status: the database layer is done and tested. The frontend still runs on mock data. The Vercel functions and the frontend-to-Supabase wiring are not written yet.
+Status: the database layer and the media bucket are done and tested. The upload Vercel functions (`api/`) and the browser helper (`src/upload.js`) are written. The composer is not wired to them yet, and posts, follows and comments still run on mock data.
 
 ## Frontend
 
@@ -53,8 +53,10 @@ Everything the database needs, as code. No dashboard clicks for the schema.
 ```
 supabase/
   config.jsonc        local config + Google sign-in + session limits
-  migrations/         7 files: profiles, posts/media/tags, social/friends/tag subscriptions, RLS, functions, saves, comments
-  tests/database/     pgTAP tests (269 checks)
+  migrations/         deployed: profiles, blog settings, posts (media, stats, tags on posts), their RLS and functions; storage_* files for the media bucket
+  migrations_hold/    written, not deployed: social (comments, likes, follows, friends), social_policies, user_saves, tag_subscriptions
+  tests/database/     pgTAP tests for what is deployed (206 checks)
+  tests_hold/         tests for the held migrations (102 checks); outside tests/ so `supabase test db` skips them
 ```
 
 ### Local
@@ -94,8 +96,12 @@ npx supabase db push --remote --dry-run
    - Auth > URL configuration: site URL and redirect URLs
    - Auth > Sessions: time-box 720h, inactivity 168h (Pro plan)
    - Auth > Providers > Email: off
+3. Storage > Settings: the global upload size limit must be at least 50 MB, or it caps the bucket's own limit. Migrations create the `media` bucket.
 
 ### Who can do what
+
+Comments, likes, follows, friends, saves and tag subscriptions below are designed and tested but held in `migrations_hold/`. To deploy them, give each file a new timestamp later than the last applied migration, in this order: `social`, `social_policies`, `user_saves`, `tag_subscriptions`; move their tests from `tests_hold/` to `tests/database/`.
+
 
 | Caller | Allowed |
 |---|---|
@@ -104,6 +110,30 @@ npx supabase db push --remote --dry-run
 | service_role (Vercel functions) | `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post`, `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
 
 Allowed values for `type`, `status`, `kind` and `relationship` are plain text, checked in code (`prepare_post` checks type, kind and mime).
+
+### Media storage
+
+Files live in the Supabase Storage bucket `media`, created by `*_storage_media_bucket.sql`. Migrations whose name starts with `storage_` are about the bucket, not `public` tables.
+
+- **Reads**: the bucket is public. Show a file with `mediaUrl(key)` from `src/upload.js` (the bucket's public URL). Keys never change, so uploads set a one-year cache. A preview key always ends in `.webp`, but browsers that can't encode WebP upload a JPEG there; the stored content type is `image/jpeg` and browsers show it correctly.
+- **Writes**: there are no `storage.objects` policies, so a browser can never upload, overwrite or delete with its own JWT. A Vercel function checks the user's token, runs `prepare_post` or `replace_media` (which apply the daily limits), then creates a signed upload URL for each key. The browser uploads straight to Storage with it; the file never passes through Vercel.
+- **Signed upload URL**: valid for one exact key and cannot overwrite an existing file. Storage keeps the token valid for 2 hours and that can't be shortened, so confirm enforces 1 hour: a file created more than an hour after `post_media.upload_signed_at` is deleted and refused (`upload_expired`); `sign` gives fresh URLs. The bucket rejects anything over 50 MiB or outside the allowed mime types.
+- **Confirm**: `api/media/confirm` reads the uploaded object's size and type. If they don't match the row, it deletes the object (the same URL can upload again) and returns 422. Otherwise it calls `confirm_media`.
+- **Limits in two places**: the bucket's `file_size_limit` and mime list must match `c_max_video` and the mime list in `add_media_item`. `storage_media.test.sql` checks both.
+
+Endpoints (POST, `Authorization: Bearer <access token>`): `api/media/prepare`, `sign` (fresh URLs for a reopened draft), `confirm`, `finalize`, `discard`, `replace`, `commit`, and `api/posts/delete` (deletes any post and its files right away). `vite` does not serve `api/`; run `vercel dev` to try uploads locally.
+
+Server-side env vars (Vercel, Production and Preview): `SUPABASE_SECRET_KEY` and `CRON_SECRET`, plus the existing `VITE_SUPABASE_URL`.
+
+### Cleanup
+
+A Vercel cron calls `api/cron/cleanup` once a day, around 03:00 SGT (Hobby runs it some time within that hour; it checks `CRON_SECRET`):
+
+1. `cleanup_stale_drafts`: posts still `pending_upload` after a day, and file swaps never committed, are soft-deleted.
+2. `list_purgeable_media`: deleted media whose files are still in the bucket (no grace period) is removed, then `mark_media_purged`.
+3. `list_orphan_media_objects`: files in the bucket with no live row (for example an upload that finished after its post was discarded) are removed.
+
+Deleting a post (`api/posts/delete`), discard and commit delete files right away; the cron is the backstop. A draft is stale 24 hours after it was created, not at a day boundary, so one made at 02:59 is left alone by that night's run and cleaned up the next.
 
 ### Upload flow
 
@@ -138,6 +168,7 @@ The frontend switches on the `code` field, never on the message text. Calls that
 
 - 4 posts per user per calendar day in Singapore time (GMT+8, resets at 00:00 SGT), all post types. Deleted posts still count. Enforced by a trigger on `posts`, so it covers direct text posts and `prepare_post` alike.
 - 40 media uploads per user per calendar day (GMT+8). Every media row counts: carousel items, replacements and deleted files. Max 10 items per post. Enforced by a trigger on `post_media`.
+- Files: images up to 10 MiB, videos up to 50 MiB (checked by `prepare_post`, and by the bucket).
 - No limits on comments, likes, saves or follows.
 
 ### How the app calls this
@@ -152,11 +183,12 @@ There is no separate backend for plain CRUD. Supabase turns the tables into a RE
 | Friends list, posts with a tag | `select` on `user_friends`, `post_tags` |
 | Edit post (title/content/caption/tags), edit comment, rename folder, move a save | `update`, limited to those columns |
 | Unlike, unsave, unfollow, unsubscribe, delete folder | `delete` on the table |
-| Delete post, delete comment | RPC `delete_post`, `delete_comment` (soft delete) |
+| Delete post | `api/posts/delete` (Vercel, removes the files too); RPC `delete_post` also works but leaves the files for the cron |
+| Delete comment | RPC `delete_comment` (soft delete) |
 | Photo / video / carousel post, file swap, discard | service role only, via Vercel functions: `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post` |
 | Cleanup and purge | service role only: `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
 
-Not written yet: the Vercel functions that call the service-role functions, and the frontend calls themselves.
+The Vercel functions in `api/` call the service-role functions. Not written yet: the frontend calls for everything except blog settings and uploads.
 
 ### Known gaps
 

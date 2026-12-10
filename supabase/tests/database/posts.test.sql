@@ -1,6 +1,6 @@
 -- Posts, media, visibility, upload lifecycle functions
 begin;
-select plan(113);
+select plan(119);
 
 -- test helpers (rolled back with the rest of the transaction)
 create schema tests;
@@ -89,8 +89,8 @@ select throws_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000
   '22023', 'photo post needs an image', 'photo post with a video rejected');
 select throws_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000001', 'photo', 't', 'c', '[{"kind":"image","mime_type":"image/jpeg","size_bytes":10485761}]'::jsonb)$$,
   '22023', null, 'image over 10 MiB rejected');
-select throws_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000001', 'video', 't', 'c', '[{"kind":"video","mime_type":"video/mp4","size_bytes":104857601}]'::jsonb)$$,
-  '22023', null, 'video over 100 MiB rejected');
+select throws_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000001', 'video', 't', 'c', '[{"kind":"video","mime_type":"video/mp4","size_bytes":52428801}]'::jsonb)$$,
+  '22023', null, 'video over 50 MiB rejected');
 select throws_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000001', 'photo', 't', 'c', '[{"kind":"image","mime_type":"image/svg+xml","size_bytes":1000}]'::jsonb)$$,
   '22023', 'unsupported mime type: image/svg+xml', 'unsupported mime type rejected');
 select throws_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000001', 'photo', 't', 'c', '[{"kind":"image","mime_type":"video/mp4","size_bytes":1000}]'::jsonb)$$,
@@ -185,7 +185,7 @@ select is((select count(*)::int from public.posts where type = 'carousel' and de
 
 -- purge
 select tests.as_service();
-select is((select count(*)::int from public.list_purgeable_media()), 0, 'nothing purgeable inside the grace period');
+select is((select count(*)::int from public.list_purgeable_media(interval '1 day')), 0, 'nothing listed inside a given grace period');
 select tests.reset();
 update public.post_media set deleted_at = now() - interval '8 days' where file_name is null and deleted_at is not null;
 select tests.as_service();
@@ -311,6 +311,21 @@ select tests.as_service();
 select throws_ok($$select public.discard_pending_post('00000000-0000-0000-0000-000000000001', (select id from public.posts where user_id = '00000000-0000-0000-0000-000000000001' and status = 'posted' limit 1))$$, 'PT404', 'post not found', 'a posted post cannot be discarded');
 select tests.as_anon();
 select throws_ok($$select public.discard_pending_post('00000000-0000-0000-0000-000000000005', gen_random_uuid())$$, '42501', null, 'anon cannot call discard_pending_post');
+select tests.reset();
+
+-- delete a posted media post, files and all
+create temp table del on commit drop as
+  select id as post_id from public.posts where type = 'carousel' and status = 'posted' and deleted_at is null;
+grant all on del to service_role, anon, authenticated;
+select tests.as_service();
+select throws_ok($$select public.delete_media_post('00000000-0000-0000-0000-000000000002', (select post_id from del))$$, 'PT404', 'post not found', 'only the owner can delete a media post');
+select is((select jsonb_array_length(public.delete_media_post('00000000-0000-0000-0000-000000000001', (select post_id from del)))), 2, 'delete returns the files to remove');
+select is((select jsonb_array_length(public.delete_media_post('00000000-0000-0000-0000-000000000001', (select post_id from del)))), 2, 'delete is idempotent until the files are marked purged');
+select tests.reset();
+select ok((select deleted_at is not null from public.posts where id = (select post_id from del)), 'deleted media post is soft-deleted');
+select is((select count(*)::int from public.post_media where post_id = (select post_id from del) and deleted_at is null), 0, 'its media rows are flagged deleted');
+select tests.act_as('00000000-0000-0000-0000-000000000001');
+select throws_ok($$select public.delete_media_post('00000000-0000-0000-0000-000000000001', (select post_id from del))$$, '42501', null, 'users cannot call delete_media_post');
 select tests.reset();
 
 select * from finish();

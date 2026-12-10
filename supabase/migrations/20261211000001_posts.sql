@@ -48,9 +48,10 @@ create table public.post_media (
   duration_seconds numeric,
   sequence         smallint not null,
   created_at       timestamptz not null default now(),
+  upload_signed_at timestamptz not null default now(),  -- last upload URL made for this row; confirm refuses files uploaded more than 1 hour later
   uploaded_at      timestamptz,     -- null = still uploading
   deleted_at       timestamptz,
-  purged_at        timestamptz,     -- R2 objects removed
+  purged_at        timestamptz,     -- files removed from the media bucket
   replaces_media_id uuid references public.post_media (id),  -- set while a swapped-in file waits for the post edit to be committed
 
   constraint post_media_object_key_key  unique (object_key),
@@ -137,7 +138,7 @@ create trigger posts_create_stats
   for each row execute function public.posts_create_stats();
 
 -- Soft delete / restore of a post carries over to its media rows.
--- The purge job removes the R2 objects later and sets purged_at.
+-- The purge job removes the files from the media bucket later and sets purged_at.
 create function public.posts_sync_media_deleted()
 returns trigger
 language plpgsql

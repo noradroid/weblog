@@ -1,6 +1,6 @@
 -- Upload lifecycle functions.
 -- Service-role only: called by the Vercel functions with the service key.
--- User-callable: delete_post, delete_comment.
+-- User-callable: delete_post.
 
 -- add_media_item: validate one media item and insert its row with server-generated keys.
 -- Used by prepare_post (new posts) and replace_media (swapping a file in a posted post).
@@ -18,8 +18,9 @@ security definer
 set search_path = ''
 as $$
 declare
+  -- Keep in step with the media bucket (storage_media_bucket migration): file_size_limit = c_max_video, same mime types.
   c_max_image constant bigint := 10 * 1024 * 1024;
-  c_max_video constant bigint := 100 * 1024 * 1024;
+  c_max_video constant bigint := 50 * 1024 * 1024;
   v_kind     text := p_item ->> 'kind';
   v_mime     text := p_item ->> 'mime_type';
   v_size     bigint := (p_item ->> 'size_bytes')::bigint;
@@ -138,7 +139,7 @@ end;
 $$;
 
 -- confirm_media: mark one media item as uploaded. The caller has already verified the object
--- (R2 HEAD, size check). Called per item as each upload completes, so a retry only needs the
+-- (storage object info: size and content type). Called per item as each upload completes, so a retry only needs the
 -- items that are still missing. Safe to call twice.
 create function public.confirm_media(p_user_id uuid, p_media_id uuid)
 returns void
@@ -302,6 +303,34 @@ begin
 end;
 $$;
 
+-- delete_media_post: the owner deletes a post of any type and status. Soft-deletes it (the trigger flags
+-- its media deleted) and returns every file not yet removed from the bucket, so the caller deletes the
+-- objects right away and calls mark_media_purged. Safe to call twice, like discard_pending_post.
+-- The browser's delete_post does the same without the files; the cleanup cron removes those.
+create function public.delete_media_post(p_user_id uuid, p_post_id uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  perform 1 from public.posts
+   where id = p_post_id and user_id = p_user_id
+   for update;
+  if not found then
+    raise exception 'post not found' using errcode = 'PT404';
+  end if;
+
+  update public.posts set deleted_at = now() where id = p_post_id and deleted_at is null;
+
+  return coalesce((
+    select jsonb_agg(jsonb_build_object('id', m.id, 'object_key', m.object_key, 'preview_key', m.preview_key) order by m.sequence)
+      from public.post_media m
+     where m.post_id = p_post_id and m.deleted_at is not null and m.purged_at is null
+  ), '[]'::jsonb);
+end;
+$$;
+
 -- cleanup_stale_drafts: soft-delete posts that never finished uploading, and abandoned file swaps.
 -- Their media rows follow via trigger and get purged by the purge job.
 create function public.cleanup_stale_drafts(p_older_than interval default interval '1 day')
@@ -330,9 +359,10 @@ begin
 end;
 $$;
 
--- list_purgeable_media: media whose post was deleted more than p_grace ago and whose R2 objects still exist.
+-- list_purgeable_media: deleted media whose files are still in the media bucket. No grace period by
+-- default: a deleted post's files go at the next run.
 create function public.list_purgeable_media(
-  p_grace interval default interval '7 days',
+  p_grace interval default interval '0 seconds',
   p_limit integer default 500
 )
 returns table (id uuid, object_key text, preview_key text)
@@ -349,7 +379,7 @@ as $$
    limit p_limit;
 $$;
 
--- mark_media_purged: call after the R2 objects are removed.
+-- mark_media_purged: call after the files are removed from the media bucket.
 create function public.mark_media_purged(p_ids uuid[])
 returns integer
 language plpgsql
@@ -367,7 +397,7 @@ begin
 end;
 $$;
 
--- delete_post / delete_comment: owner-only soft delete.
+-- delete_post: owner-only soft delete.
 create function public.delete_post(p_post_id uuid)
 returns void
 language plpgsql
@@ -384,22 +414,6 @@ begin
 end;
 $$;
 
-create function public.delete_comment(p_comment_id uuid)
-returns void
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  update public.comments
-     set deleted_at = now()
-   where id = p_comment_id and user_id = (select auth.uid()) and deleted_at is null;
-  if not found then
-    raise exception 'comment not found' using errcode = 'PT404';
-  end if;
-end;
-$$;
-
 -- Execute permissions. Supabase grants execute on new functions to anon/authenticated by default.
 revoke execute on all functions in schema public from public, anon, authenticated;
 
@@ -409,17 +423,14 @@ grant execute on function
   public.replace_media(uuid, uuid, jsonb),
   public.commit_post_media(uuid, uuid),
   public.discard_pending_post(uuid, uuid),
+  public.delete_media_post(uuid, uuid),
   public.finalize_post(uuid, uuid),
   public.cleanup_stale_drafts(interval),
   public.list_purgeable_media(interval, integer),
   public.mark_media_purged(uuid[])
 to service_role;
 
-grant execute on function
-  public.delete_post(uuid),
-  public.delete_comment(uuid),
-  public.is_live_comment_on_post(uuid, uuid)  -- used by the comments insert policy
-to authenticated;
+grant execute on function public.delete_post(uuid) to authenticated;
 
 -- Pure helpers used by the tag check constraints and triggers, which run as the caller.
 grant execute on function

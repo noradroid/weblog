@@ -1,6 +1,6 @@
--- Friends, tags, tag subscriptions
+-- Tags on posts
 begin;
-select plan(54);
+select plan(33);
 
 -- test helpers (rolled back with the rest of the transaction)
 create schema tests;
@@ -33,26 +33,6 @@ insert into public.user_profiles (id, username) values
   ('00000000-0000-0000-0000-000000000001', 'alice'),
   ('00000000-0000-0000-0000-000000000002', 'bobby'),
   ('00000000-0000-0000-0000-000000000003', 'carol');
-
--- friends: mutual follows
-select tests.act_as('00000000-0000-0000-0000-000000000001');
-select lives_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'follows')$$, 'alice follows bobby');
-select is((select count(*)::int from public.user_friends), 0, 'a one-way follow is not a friendship');
-select tests.act_as('00000000-0000-0000-0000-000000000002');
-select lives_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000002', '00000000-0000-0000-0000-000000000001', 'follows')$$, 'bobby follows back');
-select is((select count(*)::int from public.user_friends where user_id = '00000000-0000-0000-0000-000000000001' and friend_id = '00000000-0000-0000-0000-000000000002'), 1, 'alice sees bobby as a friend');
-select is((select count(*)::int from public.user_friends where user_id = '00000000-0000-0000-0000-000000000002' and friend_id = '00000000-0000-0000-0000-000000000001'), 1, 'bobby sees alice as a friend');
-select tests.reset();
-select is((select friends_since from public.user_friends where user_id = '00000000-0000-0000-0000-000000000001'),
-          (select max(created_at) from public.user_connections), 'friends_since is the later of the two follows');
-insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'mutes'), ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'follows');
-select is((select count(*)::int from public.user_friends where user_id = '00000000-0000-0000-0000-000000000001'), 1, 'a different relationship back is not a friendship');
-select tests.as_anon();
-select is((select count(*)::int from public.user_friends), 2, 'friend lists are public like follows');
-select tests.act_as('00000000-0000-0000-0000-000000000002');
-select lives_ok($$delete from public.user_connections where user_a_id = '00000000-0000-0000-0000-000000000002' and user_b_id = '00000000-0000-0000-0000-000000000001'$$, 'bobby unfollows');
-select is((select count(*)::int from public.user_friends where user_id = '00000000-0000-0000-0000-000000000001'), 0, 'unfollowing ends the friendship');
-select tests.reset();
 
 -- hashtags in text become tags
 select tests.act_as('00000000-0000-0000-0000-000000000001');
@@ -116,23 +96,6 @@ select tests.as_anon();
 select is((select count(*)::int from public.post_tags where tag = 'tea'), 0, 'tags of a deleted post are hidden');
 select tests.reset();
 
--- tag subscriptions
-select tests.act_as('00000000-0000-0000-0000-000000000003');
-select lives_ok($$insert into public.user_tag_subscriptions (user_id, tag) values ('00000000-0000-0000-0000-000000000003', 'rust')$$, 'carol subscribes to a tag');
-select lives_ok($$insert into public.user_tag_subscriptions (user_id, tag) values ('00000000-0000-0000-0000-000000000003', 'monsoon')$$, 'a tag nobody has posted yet is fine');
-select throws_ok($$insert into public.user_tag_subscriptions (user_id, tag) values ('00000000-0000-0000-0000-000000000001', 'rust')$$, '42501', null, 'cannot subscribe someone else');
-select throws_ok($$insert into public.user_tag_subscriptions (user_id, tag) values ('00000000-0000-0000-0000-000000000003', 'Not A Tag')$$, '23514', null, 'tag format is enforced');
-select throws_ok($$insert into public.user_tag_subscriptions (user_id, tag, created_at) values ('00000000-0000-0000-0000-000000000003', 'x', now())$$, '42501', null, 'clients cannot set created_at');
-select is((select array_agg(tag order by tag) from public.user_tag_subscriptions), array['monsoon', 'rust'], 'carol sees her subscriptions');
-select tests.act_as('00000000-0000-0000-0000-000000000001');
-select is((select count(*)::int from public.user_tag_subscriptions), 0, 'subscriptions are private');
-select tests.act_as('00000000-0000-0000-0000-000000000003');
-select lives_ok($$delete from public.user_tag_subscriptions where tag = 'monsoon'$$, 'carol unsubscribes');
-select is((select count(*)::int from public.user_tag_subscriptions), 1, 'one subscription left');
-select tests.as_anon();
-select throws_ok($$select * from public.user_tag_subscriptions$$, '42501', null, 'anon cannot read subscriptions');
-select tests.reset();
-
 -- tags in any script
 select tests.act_as('00000000-0000-0000-0000-000000000001');
 select lives_ok($$insert into public.posts (user_id, type, status, content, tags) values
@@ -146,9 +109,6 @@ select ok(public.is_valid_tag(public.normalize_tag('Cafe' || chr(769))) and publ
 select ok(not public.is_valid_tag('a$b') and not public.is_valid_tag('a.b') and not public.is_valid_tag('a b') and not public.is_valid_tag('Café'),
   'symbols, punctuation, spaces and uppercase are not valid tags');
 select ok(public.is_valid_tag(repeat('字', 30)) and not public.is_valid_tag(repeat('字', 31)), 'the 30 character limit counts characters, not bytes');
-select tests.act_as('00000000-0000-0000-0000-000000000003');
-select lives_ok($$insert into public.user_tag_subscriptions (user_id, tag) values ('00000000-0000-0000-0000-000000000003', '咖啡')$$, 'subscribe to a non-ASCII tag');
-select tests.reset();
 
 -- spaces of every width and invisible characters
 select ok(not bool_or(public.is_valid_tag('a' || chr(cp) || 'b')),
