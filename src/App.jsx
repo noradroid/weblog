@@ -1,10 +1,11 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useReducer } from "react";
 import {
   Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
   Film, Images, Volume2, VolumeX, Share2, ArrowLeft,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
+import { startMediaJob } from "./media.js";
 
 /*
   strayblog.
@@ -277,7 +278,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-drop:hover,.dp-drop:focus-within{border-color:var(--ink);color:var(--ink)}
 .dp-drop small{font-size:13px;color:var(--ink3)}
 .dp-preview{display:block;width:100%;max-height:360px;object-fit:contain;background:var(--soft);border-radius:var(--r-md)}
-.dp-inline{display:flex;gap:var(--s5);font-size:15px}
+.dp-inline{display:flex;align-items:baseline;gap:var(--s5);font-size:15px}
 .dp-inline label{color:var(--accent);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
 .dp-files{display:grid}
 .dp-file{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:var(--s4);align-items:center;padding:var(--s3) 0;border-bottom:1px solid var(--rule)}
@@ -287,6 +288,8 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-file-t{min-width:0;display:grid}
 .dp-file-t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
 .dp-file-t em{font-style:normal;font-size:13px;color:var(--ink3)}
+.dp-mstat{font-size:13px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.dp-mstat[data-state="error"]{color:var(--danger)}
 .dp-file-a{display:flex}
 .dp-file-a button{width:34px;height:34px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink2)}
 .dp-file-a button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
@@ -641,6 +644,22 @@ const PEOPLE = {
   "tidepool.notes": { followers: 260, following: 75, followsYou: false },
   "kopi.siudai": { followers: 3300, following: 510, followsYou: false },
 };
+const fmtSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
+
+function jobLabel(job, type) {
+  const st = job.getState();
+  if (st.status === "queued") return "Waiting to optimize";
+  if (st.status === "processing") return type === "video" ? `Optimizing ${Math.round(st.progress * 100)}%` : "Optimizing";
+  if (st.status === "error") return st.error;
+  if (st.status === "done" && st.result) return st.result.optimized ? `${fmtSize(st.result.originalSize)} → ${fmtSize(st.result.size)}` : "Original kept";
+  return "";
+}
+
+function MediaStatus({ job, type }) {
+  const label = jobLabel(job, type);
+  return label ? <span className="dp-mstat" data-state={job.getState().status} role="status">{label}</span> : null;
+}
+
 const fmtCount = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n));
 const plural = (n, one, many = `${one}s`) => `${fmtCount(n)} ${n === 1 ? one : many}`;
 
@@ -1088,6 +1107,16 @@ function Composer({ onClose, onPublish }) {
   const [tags, setTags] = useState([]);
   const [preview, setPreview] = useState(false);
   const taRef = useRef(null);
+  const filesRef = useRef(files);
+  filesRef.current = files;
+  const published = useRef(false);
+  const [, bump] = useReducer((x) => x + 1, 0);
+
+  useEffect(() => {
+    const unsubs = files.map((f) => f.job.subscribe(bump));
+    return () => unsubs.forEach((u) => u());
+  }, [files]);
+  useEffect(() => () => { if (!published.current) filesRef.current.forEach((f) => f.job.cancel()); }, []);
 
   // The text box grows with what is typed, from about six lines.
   useEffect(() => {
@@ -1106,17 +1135,20 @@ function Composer({ onClose, onPublish }) {
   }, [onClose]);
 
   const accept = format === "image" ? "image/*" : format === "video" ? "video/*" : "image/*,video/*";
-  const valid = format === "text" ? body.trim().length > 0 : files.length > 0;
+  const failed = files.some((f) => f.job.getState().status === "error");
+  const valid = format === "text" ? body.trim().length > 0 : files.length > 0 && !failed;
 
   function addFiles(list) {
     const ok = Array.from(list || []).filter((f) =>
       format === "image" ? f.type.startsWith("image/") : format === "video" ? f.type.startsWith("video/") : /^(image|video)\//.test(f.type));
-    const mapped = ok.map((f) => ({
+    const room = format === "carousel" ? MAX_ITEMS - files.length : 1;
+    const mapped = ok.slice(0, room).map((f) => ({
       id: `f${++fileCounter}`, type: f.type.startsWith("video/") ? "video" : "image",
-      src: URL.createObjectURL(f), name: f.name,
+      src: URL.createObjectURL(f), name: f.name, job: startMediaJob(f),
     }));
     if (!mapped.length) return;
-    setFiles((prev) => (format === "carousel" ? [...prev, ...mapped].slice(0, MAX_ITEMS) : mapped.slice(0, 1)));
+    if (format !== "carousel") files.forEach((f) => f.job.cancel());
+    setFiles(format === "carousel" ? [...files, ...mapped] : mapped);
   }
   function move(i, d) {
     setFiles((prev) => {
@@ -1127,7 +1159,8 @@ function Composer({ onClose, onPublish }) {
       return c;
     });
   }
-  function switchFormat(k) { setFormat(k); setFiles([]); setPreview(false); }
+  function removeFile(f) { f.job.cancel(); setFiles((prev) => prev.filter((x) => x.id !== f.id)); }
+  function switchFormat(k) { files.forEach((f) => f.job.cancel()); setFormat(k); setFiles([]); setPreview(false); }
 
   function wrap(before, after = before, ph = "text") {
     const el = taRef.current;
@@ -1149,10 +1182,11 @@ function Composer({ onClose, onPublish }) {
   const [publishing, runPublish] = useBusy();
   function publish() {
     if (!valid) return;
+    published.current = true;
     runPublish(() => onPublish({
       id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
       format, title: title.trim() || null, body, caption: caption.trim(), tags,
-      items: files.map((f) => ({ type: f.type, src: f.src })),
+      items: files.map((f) => ({ type: f.type, src: f.src, job: f.job })),
     }), 450, 800);
   }
 
@@ -1204,7 +1238,9 @@ function Composer({ onClose, onPublish }) {
                   : <img className="dp-preview" src={single.src} alt="" />}
                 <div className="dp-inline">
                   <label>Replace<input type="file" className="dp-hide" accept={accept} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} /></label>
-                  <button type="button" className="dp-quiet" onClick={() => setFiles([])}>Remove</button>
+                  <button type="button" className="dp-quiet" onClick={() => removeFile(single)}>Remove</button>
+                  <span className="dp-grow" />
+                  <MediaStatus job={single.job} type={single.type} />
                 </div>
               </div>
             ) : (
@@ -1235,11 +1271,11 @@ function Composer({ onClose, onPublish }) {
                         {f.type === "video" ? <video src={`${f.src}#t=0.1`} preload="metadata" muted playsInline /> : <img src={f.src} alt="" />}
                         <span className="dp-idx">{i + 1}</span>
                       </div>
-                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"}</em></div>
+                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"} · <MediaStatus job={f.job} type={f.type} /></em></div>
                       <div className="dp-file-a">
                         <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
                         <button type="button" aria-label="Move later" disabled={i === files.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
-                        <button type="button" aria-label="Remove" onClick={() => setFiles(files.filter((x) => x.id !== f.id))}><X size={16} /></button>
+                        <button type="button" aria-label="Remove" onClick={() => removeFile(f)}><X size={16} /></button>
                       </div>
                     </li>
                   ))}
@@ -1945,11 +1981,22 @@ export default function App() {
         <Composer onClose={() => setComposing(false)}
           onPublish={(p) => {
             const pending = p.format !== "text"; // text has no files to upload
-            setPosts((ps) => [{ ...p, status: pending ? "pending_upload" : "posted" }, ...ps]);
+            const jobs = p.items.map((it) => it.job);
+            const items = p.items.map(({ job, ...it }) => it);
+            setPosts((ps) => [{ ...p, items, status: pending ? "pending_upload" : "posted" }, ...ps]);
             setComposing(false); setView("feed"); window.scrollTo(0, 0);
             if (pending) {
-              setToast("Uploading");
-              setTimeout(() => { setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, status: "posted" } : x))); setToast("Published"); }, 3000);
+              setToast("Optimizing media");
+              Promise.allSettled(jobs.map((j) => j.promise)).then((rs) => {
+                const done = items.map((it, i) => {
+                  const r = rs[i].status === "fulfilled" ? rs[i].value : null;
+                  if (!r) return it;
+                  URL.revokeObjectURL(it.src);
+                  return { type: it.type, src: URL.createObjectURL(r.file), ...(it.type === "video" ? { poster: URL.createObjectURL(r.preview) } : {}), media: r };
+                });
+                setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, items: done, status: "posted" } : x)));
+                setToast("Published");
+              });
             } else setToast("Published");
           }} />
       )}
