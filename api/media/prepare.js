@@ -1,4 +1,4 @@
-import { badRequest, handle, json, readBody, requireUser, rpc, signItem } from "../_lib/supabase.js";
+import { badRequest, handle, json, logAction, readBody, requireUser, rpc, signItem } from "../_lib/supabase.js";
 
 const str = (v, name) => {
   if (v != null && typeof v !== "string") throw badRequest(`${name} must be a string.`);
@@ -25,6 +25,7 @@ export const POST = handle(async (request) => {
   });
   try {
     const media = await Promise.all(result.media.map((row) => signItem(row)));
+    logAction("post.prepare", user, { post_id: result.post_id, type: body.type, files: body.media.length, bytes: body.media.reduce((n, m) => n + (Number(m.size_bytes) || 0), 0) });
     return json({ post_id: result.post_id, media });
   } catch (e) {
     console.error("signing failed after prepare_post", result.post_id, e);

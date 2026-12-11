@@ -1,4 +1,5 @@
 import { supabase } from "./supabase.js";
+import { logAction } from "./log.js";
 
 // How a blog (/u/:handle) looks to everyone who visits it. Stored in user_blog_settings;
 // a user without a row gets these defaults. Same limits as the checks in the database.
@@ -34,5 +35,6 @@ export async function saveBlog(userId, { name, description, layout, palette, eff
     .from("user_blog_settings")
     .upsert({ user_id: userId, blog_name: blog.name, description: blog.description, layout, palette, effect });
   if (error) throw error;
+  logAction("blog.save", { layout, palette, effect });
   return blog;
 }

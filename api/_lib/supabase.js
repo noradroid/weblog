@@ -136,3 +136,30 @@ export async function purge(rows) {
   await rpc("mark_media_purged", { p_ids: rows.map((r) => r.id) });
   return rows.length;
 }
+
+// One JSON line per user action that creates or changes something, for the Vercel logs.
+export function logAction(action, user, details = {}) {
+  console.info(JSON.stringify({ msg: "user_action", action, user_id: user.id, ...details, at: new Date().toISOString() }));
+}
+
+// Turns a verify_media result into an error response, or null when nothing is wrong.
+// Rejected files are removed from the bucket first, so the same upload tokens can send them again.
+export async function verifyFailure(user, result, details) {
+  const list = (rows, reason) => rows.map((r) => (typeof r === "string" ? { id: r, reason } : { id: r.id, reason: r.reason }));
+  if (result.rejected.length) {
+    await removeKeys(result.rejected.flatMap((r) => [r.object_key, r.preview_key]));
+    const media = list(result.rejected);
+    logAction("media.reject", user, { ...details, media });
+    const expired = media.some((m) => m.reason === "upload_expired");
+    return json({
+      error: expired
+        ? { code: "upload_expired", message: "The upload link expired. Ask for a new one and upload again." }
+        : { code: "upload_mismatch", message: "The uploaded file does not match what was declared. Upload it again." },
+      media,
+    }, 422);
+  }
+  if (result.missing.length) {
+    return json({ error: { code: "not_uploaded", message: "Upload the file and its preview first." }, media: list(result.missing, "not_uploaded") }, 409);
+  }
+  return null;
+}

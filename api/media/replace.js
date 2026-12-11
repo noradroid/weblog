@@ -1,4 +1,4 @@
-import { badRequest, handle, json, readBody, requireUser, rpc, signItem, uuid } from "../_lib/supabase.js";
+import { badRequest, handle, json, logAction, readBody, requireUser, rpc, signItem, uuid } from "../_lib/supabase.js";
 
 export const POST = handle(async (request) => {
   const user = await requireUser(request);
@@ -6,5 +6,7 @@ export const POST = handle(async (request) => {
   const mediaId = uuid(body, "media_id");
   if (!body.item || typeof body.item !== "object" || Array.isArray(body.item)) throw badRequest("item must be an object.");
   const row = await rpc("replace_media", { p_user_id: user.id, p_media_id: mediaId, p_item: body.item });
-  return json({ media: await signItem(row) });
+  const media = await signItem(row);
+  logAction("media.replace", user, { media_id: mediaId, new_media_id: row.id });
+  return json({ media });
 });

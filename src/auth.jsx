@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "./supabase.js";
+import { logAction } from "./log.js";
 import { DEV_BYPASS, DevAuthProvider } from "./devAuth.jsx";
 
 const AuthContext = createContext(null);
@@ -122,6 +123,7 @@ function SupabaseAuthProvider({ children }) {
         }
         return error;
       }
+      logAction("profile.create", { username });
       setProfile({ id: session.user.id, username });
       return null;
     },

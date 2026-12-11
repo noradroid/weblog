@@ -4,12 +4,13 @@ const BUCKET = "media";
 const CONCURRENCY = 2;
 
 export class UploadError extends Error {
-  constructor(message, status = 0, code = "upload_failed", postId = null) {
+  constructor(message, status = 0, code = "upload_failed", postId = null, media = []) {
     super(message);
     this.name = "UploadError";
     this.status = status;
     this.code = code;
     this.postId = postId;
+    this.media = media; // [{ id, reason }] for the files the server checked and refused
   }
 }
 
@@ -20,16 +21,16 @@ function client() {
 
 const aborted = () => new DOMException("Aborted", "AbortError");
 
-async function call(path, body) {
+async function call(path, body, method = "POST") {
   const { data: { session } } = await client().auth.getSession();
   if (!session) throw new UploadError("Sign in to upload media.", 401, "no_session");
   const res = await fetch(`/api/${path}`, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify(body),
+    body: method === "GET" ? undefined : JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new UploadError(json.error?.message || `Request failed (${res.status})`, res.status, json.error?.code, json.post_id ?? null);
+  if (!res.ok) throw new UploadError(json.error?.message || `Request failed (${res.status})`, res.status, json.error?.code, json.post_id ?? null, json.media ?? []);
   return json;
 }
 
@@ -64,7 +65,8 @@ const previewType = (item) => item?.preview?.type || "image/webp";
 
 const needsFiles = (row) => Boolean(row.upload_token || row.preview_upload_token);
 
-async function uploadOne(row, item, signal) {
+// Sends a file and its preview. The server checks them later, in confirm or finalize.
+async function send(row, item, signal) {
   if (signal?.aborted) throw aborted();
   if (needsFiles(row)) {
     if (!item) throw new UploadError(`No file for item ${row.sequence}.`, 0, "missing_file");
@@ -74,6 +76,11 @@ async function uploadOne(row, item, signal) {
     put(row.object_key, row.upload_token, item?.file, row.mime_type),
     put(row.preview_key, row.preview_upload_token, item?.preview, previewType(item)),
   ]);
+}
+
+// Sends one file and checks it straight away: used for swapping a file in a posted post.
+async function uploadOne(row, item, signal) {
+  await send(row, item, signal);
   if (signal?.aborted) throw aborted();
   try {
     await call("media/confirm", { media_id: row.id });
@@ -99,7 +106,7 @@ async function uploadAll(rows, itemFor, onProgress, signal) {
       while (next < rows.length && !failed) {
         if (signal?.aborted) throw aborted();
         const row = rows[next++];
-        await uploadOne(row, itemFor(row), signal);
+        await send(row, itemFor(row), signal);
         onProgress?.({ done: ++done, total: rows.length });
       }
     } catch (e) {
@@ -110,26 +117,44 @@ async function uploadAll(rows, itemFor, onProgress, signal) {
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, rows.length) }, worker));
 }
 
+// Finalize checks every file at once and publishes the post. Files it refuses as not matching were
+// removed by the server, and the same tokens can upload them once more, so they are re-sent one time.
+async function finalize(postId, rows, itemFor, signal) {
+  if (signal?.aborted) throw aborted();
+  try {
+    await call("media/finalize", { post_id: postId });
+  } catch (e) {
+    if (e.code !== "upload_mismatch" || signal?.aborted || !e.media.length) throw e;
+    const bad = new Set(e.media.map((m) => m.id));
+    const again = rows.filter((r) => bad.has(r.id));
+    if (again.length !== bad.size || again.some((r) => !r.upload_token || !r.preview_upload_token || !itemFor(r)?.preview)) throw e;
+    await Promise.all(again.map((r) => send(r, itemFor(r), signal)));
+    if (signal?.aborted) throw aborted();
+    await call("media/finalize", { post_id: postId });
+  }
+}
+
 export async function publishMediaPost({ type, title, caption, tags = [], items, onProgress, signal }) {
   if (signal?.aborted) throw aborted();
   const { post_id, media } = await call("media/prepare", { type, title, caption, tags, media: items.map(describe) });
-  await uploadAll(media, (row) => items[row.sequence - 1], onProgress, signal);
-  if (signal?.aborted) throw aborted();
-  await call("media/finalize", { post_id });
+  const itemFor = (row) => items[row.sequence - 1];
+  await uploadAll(media, itemFor, onProgress, signal);
+  await finalize(post_id, media, itemFor, signal);
   return { post_id };
 }
 
 // itemsBySequence: { [sequence]: media job result } for the files the composer still has.
 export async function resumeMediaPost(postId, itemsBySequence, { onProgress, signal } = {}) {
   const { media } = await call("media/sign", { post_id: postId });
-  await uploadAll(media, (row) => itemsBySequence[row.sequence], onProgress, signal);
-  if (signal?.aborted) throw aborted();
-  await call("media/finalize", { post_id: postId });
+  const itemFor = (row) => itemsBySequence[row.sequence];
+  await uploadAll(media, itemFor, onProgress, signal);
+  await finalize(postId, media, itemFor, signal);
   return { post_id: postId };
 }
 
 export const discardMediaPost = (postId) => call("media/discard", { post_id: postId });
 export const deletePost = (postId) => call("posts/delete", { post_id: postId });
+export const fetchQuota = () => call("posts/quota", undefined, "GET");
 
 export async function replaceMedia(mediaId, item, { signal } = {}) {
   const { media } = await call("media/replace", { media_id: mediaId, item: describe(item) });

@@ -1,4 +1,4 @@
-import { HttpError, admin, dbError, handle, json, readBody, requireUser, signItem, uuid } from "../_lib/supabase.js";
+import { HttpError, admin, dbError, handle, json, logAction, readBody, requireUser, signItem, uuid } from "../_lib/supabase.js";
 
 export const POST = handle(async (request) => {
   const user = await requireUser(request);
@@ -17,5 +17,7 @@ export const POST = handle(async (request) => {
       .update({ upload_signed_at: new Date().toISOString() }).in("id", rows.map((r) => r.id));
     if (stampError) throw dbError(stampError);
   }
-  return json({ media: await Promise.all(rows.map((row) => signItem(row, { skipExisting: true }))) });
+  const media = await Promise.all(rows.map((row) => signItem(row, { skipExisting: true })));
+  logAction("post.resign", user, { post_id: postId, files: rows.length });
+  return json({ media });
 });

@@ -90,6 +90,12 @@ Preview what will be applied (supabase/migrations folder)
 npx supabase db push --remote --dry-run
 ```
 
+Push changes
+
+```
+npx supabase db push --remote --yes
+```
+
 1. `supabase link --project-ref <ref>` then `supabase db push`. This applies the migrations. CI does it on push to `master` (needs `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_REF`).
 2. Auth settings in `config.jsonc` (Google provider, redirect URLs, sessions) are **not** applied by `db push`. This CLI has no command to push them. They sync through Supabase's GitHub integration (Project settings > Integrations), which needs a `[remotes.<name>]` entry for a persistent production branch. Otherwise set them once in the dashboard:
    - Auth > Providers > Google: enable, paste client id and secret
@@ -137,9 +143,9 @@ Deleting a post (`api/posts/delete`), discard and commit delete files right away
 
 ### Upload flow
 
-Photo, video and carousel posts can only be created through `prepare_post`, then confirmed item by item with `confirm_media` as each upload completes (the caller HEADs the object first), then published by `finalize_post`, which refuses while any item is unconfirmed.
+Photo, video and carousel posts can only be created through `prepare_post`. The browser uploads every file, then calls `media/finalize` once: `verify_media` checks all the post's files against `storage.objects` (size, content type, preview type and size, uploaded within the hour) in one database call, marks the matching ones uploaded and publishes the post with `finalize_post`. Files that don't match are returned, removed from the bucket by the endpoint and re-sent once by the browser. `finalize_post` still refuses while any item is unconfirmed.
 
-Swapping a file in a posted post: `replace_media` creates a hidden pending row in the same slot (clients keep seeing the old file), the new file is uploaded and `confirm_media`d, and `commit_post_media` runs when the user submits the post edit. It flags the old file deleted and returns its keys, so the caller deletes the objects right away and calls `mark_media_purged`. Swaps never committed are discarded by `cleanup_stale_drafts`; `list_purgeable_media` is the backstop.
+Swapping a file in a posted post: `replace_media` creates a hidden pending row in the same slot (clients keep seeing the old file), the new file is uploaded and checked with `media/confirm` (`verify_media` for that one file), and `commit_post_media` runs when the user submits the post edit. It flags the old file deleted and returns its keys, so the caller deletes the objects right away and calls `mark_media_purged`. Swaps never committed are discarded by `cleanup_stale_drafts`; `list_purgeable_media` is the backstop.
 
 Abandoning a post that never finished uploading: `discard_pending_post` soft-deletes the post and its media rows and returns every key, so the caller deletes the objects from the bucket immediately and then calls `mark_media_purged`. On reopen the client reads its own `pending_upload` post (the owner can select it), reopens the composer on it and asks only for the files not yet confirmed.
 

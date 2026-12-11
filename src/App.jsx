@@ -6,6 +6,10 @@ import {
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
 import { startMediaJob } from "./media.js";
+import { supabase } from "./supabase.js";
+import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
+import { logAction } from "./log.js";
+import { fetchPosts, createTextPost, toDbType } from "./posts.js";
 
 /*
   strayblog.
@@ -208,6 +212,9 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-c-act[aria-pressed="true"]{color:var(--accent)}
 .dp-c-gone{font-size:15px;font-style:italic;color:var(--ink3)}
 .dp-replies{margin-top:var(--s2);padding-left:var(--s4);border-left:1px solid var(--rule);display:grid;gap:var(--s4)}
+.dp-act-del{margin-left:auto}
+.dp-quota{margin-left:auto;margin-right:var(--s3);font-size:13px;color:var(--ink3);font-variant-numeric:tabular-nums}
+.dp-quota[data-out="true"]{color:var(--danger)}
 .dp-c-confirm{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2);font-size:14px;color:var(--ink2)}
 .dp-c .dp-cbox{margin-top:var(--s2)}
 
@@ -290,6 +297,16 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-file-t em{font-style:normal;font-size:13px;color:var(--ink3)}
 .dp-mstat{font-size:13px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .dp-mstat[data-state="error"]{color:var(--danger)}
+.dp-mute{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--ink2);cursor:pointer}
+.dp-mute input{width:auto;accent-color:var(--ink)}
+.dp-inline .dp-mute{color:var(--ink2);text-decoration:none}
+.dp-inline{flex-wrap:wrap;align-items:center;row-gap:var(--s2)}
+.dp-inline .dp-mstat{white-space:nowrap}
+.dp-seg2{display:inline-flex;border:1px solid var(--rule);border-radius:var(--r-btn);overflow:hidden;font-size:13px}
+.dp-seg2 button{padding:5px 12px;color:var(--ink3)}
+.dp-seg2 button[aria-pressed="true"]{background:var(--soft);color:var(--ink);font-weight:600}
+.dp-seg2 button:disabled{opacity:.45}
+.dp-viewbar{display:flex;align-items:center;gap:var(--s3);font-size:13px;color:var(--ink3)}
 .dp-file-a{display:flex}
 .dp-file-a button{width:34px;height:34px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink2)}
 .dp-file-a button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
@@ -651,7 +668,11 @@ function jobLabel(job, type) {
   if (st.status === "queued") return "Waiting to optimize";
   if (st.status === "processing") return type === "video" ? `Optimizing ${Math.round(st.progress * 100)}%` : "Optimizing";
   if (st.status === "error") return st.error;
-  if (st.status === "done" && st.result) return st.result.optimized ? `${fmtSize(st.result.originalSize)} → ${fmtSize(st.result.size)}` : "Original kept";
+  if (st.status === "done" && st.result) {
+    const r = st.result;
+    const size = r.optimized ? `${fmtSize(r.originalSize)} → ${fmtSize(r.size)}` : "Original kept";
+    return r.muted ? `${size}, no sound` : size;
+  }
   return "";
 }
 
@@ -924,8 +945,10 @@ function Thumb({ item }) {
 }
 
 // ------------------------------------------------------------------ post ----
-function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onShare, saved, onSave, detail = false }) {
+function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onShare, saved, onSave, onDelete, detail = false }) {
   const [liked, setLiked] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, runDelete] = useBusy();
   const [likes, setLikes] = useState(post.likes);
   const handle = post.mine && username ? username : post.handle;
   const gate = (what) => { if (!canAct) onGate(what); return canAct; };
@@ -959,7 +982,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
       })()}
       {!pending && <div className="dp-actions">
         <button type="button" className="dp-act" aria-pressed={liked} aria-label="Like"
-          onClick={(e) => { if (gate("like posts")) { pop(e.currentTarget, liked ? "off" : "like"); setLiked(!liked); setLikes(likes + (liked ? -1 : 1)); } }}>
+          onClick={(e) => { if (gate("like posts")) { pop(e.currentTarget, liked ? "off" : "like"); logAction(liked ? "post.unlike" : "post.like", { post_id: post.id }); setLiked(!liked); setLikes(likes + (liked ? -1 : 1)); } }}>
           <span className="dp-ico"><Heart size={18} fill={liked ? "currentColor" : "none"} /></span>{likes}
         </button>
         <button type="button" className="dp-act" aria-label={`Comments, ${commentCount}`}
@@ -971,7 +994,18 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
           <span className="dp-ico"><Bookmark size={18} fill={saved ? "currentColor" : "none"} /></span>
         </button>
         <button type="button" className="dp-act" aria-label="Share" onClick={() => onShare(post)}><Share2 size={18} /></button>
+        {post.mine && canAct && onDelete && <button type="button" className="dp-c-act dp-act-del" onClick={() => setConfirming(true)}>Delete</button>}
       </div>}
+      {confirming && (
+        <div className="dp-c-confirm" role="alert">
+          Delete this post? This can't be undone.
+          <button type="button" className="dp-btn-s" data-danger aria-busy={deleting}
+            onClick={() => runDelete(async () => { if (await onDelete(post)) setConfirming(false); }, 300, 550)}>
+            <Busy busy={deleting}>Delete</Busy>
+          </button>
+          <button type="button" className="dp-btn-s" onClick={() => setConfirming(false)}>Cancel</button>
+        </div>
+      )}
     </article>
   );
 }
@@ -1022,8 +1056,10 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
   const live = list.filter((c) => !c.deleted).length;
   const gate = (what) => { if (!canAct) onGate(what); return canAct; };
   const flip = (setter, id) => setter((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const add = (text, parent = null) =>
+  const add = (text, parent = null) => {
+    logAction(parent ? "comment.reply" : "comment.create", { parent });
     update((l) => [...l, { id: newId(), handle: username, mine: true, parent, text, createdAt: Date.now(), likes: 0 }]);
+  };
 
   const row = (c) => {
     if (c.deleted) {
@@ -1043,14 +1079,14 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
         </div>
         {editing === c.id ? (
           <CommentBox persistent autoFocus initial={c.text} submitLabel="Save"
-            onSubmit={(t) => { update((l) => l.map((x) => (x.id === c.id ? { ...x, text: t, edited: true } : x))); setEditing(null); }}
+            onSubmit={(t) => { logAction("comment.edit", { comment_id: c.id }); update((l) => l.map((x) => (x.id === c.id ? { ...x, text: t, edited: true } : x))); setEditing(null); }}
             onCancel={() => setEditing(null)} />
         ) : (
           <>
             <p className="dp-c-text">{withMention(c.text)}</p>
             <div className="dp-c-acts">
               <button type="button" className="dp-c-act" aria-pressed={isLiked} aria-label="Like comment"
-                onClick={(e) => { if (gate("like comments")) { pop(e.currentTarget, isLiked ? "off" : "like"); flip(setLiked, c.id); } }}>
+                onClick={(e) => { if (gate("like comments")) { pop(e.currentTarget, isLiked ? "off" : "like"); logAction(isLiked ? "comment.unlike" : "comment.like", { comment_id: c.id }); flip(setLiked, c.id); } }}>
                 <span className="dp-ico"><Heart size={15} fill={isLiked ? "currentColor" : "none"} /></span>{c.likes + (isLiked ? 1 : 0)}
               </button>
               <button type="button" className="dp-c-act" onClick={() => { if (gate("reply to comments")) setReplyingTo(replyingTo === c.id ? null : c.id); }}>Reply</button>
@@ -1063,7 +1099,7 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
           <div className="dp-c-confirm" role="alert">
             Delete this comment?
             <button type="button" className="dp-btn-s" data-danger aria-busy={deleting}
-              onClick={() => runDelete(() => { update((l) => l.map((x) => (x.id === c.id ? { ...x, deleted: true, text: "" } : x))); setConfirming(null); }, 300, 550)}>
+              onClick={() => runDelete(() => { logAction("comment.delete", { comment_id: c.id }); update((l) => l.map((x) => (x.id === c.id ? { ...x, deleted: true, text: "" } : x))); setConfirming(null); }, 300, 550)}>
               <Busy busy={deleting}>Delete</Busy>
             </button>
             <button type="button" className="dp-btn-s" onClick={() => setConfirming(null)}>Cancel</button>
@@ -1098,7 +1134,7 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
 }
 
 // -------------------------------------------------------------- composer ----
-function Composer({ onClose, onPublish }) {
+function Composer({ onClose, onPublish, quota }) {
   const [format, setFormat] = useState("text");
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
@@ -1111,12 +1147,29 @@ function Composer({ onClose, onPublish }) {
   filesRef.current = files;
   const published = useRef(false);
   const [, bump] = useReducer((x) => x + 1, 0);
+  // Original or optimized file in the previews. Optimized URLs are made once per finished job.
+  const [showOpt, setShowOpt] = useState(false);
+  const optUrls = useRef(new Map()); // job -> object URL of its result
+  const optSrc = (f) => {
+    const st = f.job.getState();
+    if (st.status !== "done" || !st.result || st.result.file === f.file) return null;
+    let url = optUrls.current.get(f.job);
+    if (!url) { url = URL.createObjectURL(st.result.file); optUrls.current.set(f.job, url); }
+    return url;
+  };
+  const srcOf = (f) => (showOpt && optSrc(f)) || f.src;
+  const dropOpt = (job) => { const u = optUrls.current.get(job); if (u) { URL.revokeObjectURL(u); optUrls.current.delete(job); } };
+  const anyOpt = files.some((f) => optSrc(f));
+  const allDone = files.every((f) => f.job.getState().status === "done");
 
   useEffect(() => {
     const unsubs = files.map((f) => f.job.subscribe(bump));
     return () => unsubs.forEach((u) => u());
   }, [files]);
-  useEffect(() => () => { if (!published.current) filesRef.current.forEach((f) => f.job.cancel()); }, []);
+  useEffect(() => () => {
+    if (!published.current) filesRef.current.forEach((f) => { f.job.cancel(); URL.revokeObjectURL(f.src); });
+    optUrls.current.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
 
   // The text box grows with what is typed, from about six lines.
   useEffect(() => {
@@ -1136,7 +1189,8 @@ function Composer({ onClose, onPublish }) {
 
   const accept = format === "image" ? "image/*" : format === "video" ? "video/*" : "image/*,video/*";
   const failed = files.some((f) => f.job.getState().status === "error");
-  const valid = format === "text" ? body.trim().length > 0 : files.length > 0 && !failed;
+  const outOfPosts = quota?.remaining === 0;
+  const valid = !outOfPosts && (format === "text" ? body.trim().length > 0 : files.length > 0 && !failed);
 
   function addFiles(list) {
     const ok = Array.from(list || []).filter((f) =>
@@ -1144,10 +1198,10 @@ function Composer({ onClose, onPublish }) {
     const room = format === "carousel" ? MAX_ITEMS - files.length : 1;
     const mapped = ok.slice(0, room).map((f) => ({
       id: `f${++fileCounter}`, type: f.type.startsWith("video/") ? "video" : "image",
-      src: URL.createObjectURL(f), name: f.name, job: startMediaJob(f),
+      src: URL.createObjectURL(f), name: f.name, file: f, mute: false, job: startMediaJob(f),
     }));
     if (!mapped.length) return;
-    if (format !== "carousel") files.forEach((f) => f.job.cancel());
+    if (format !== "carousel") files.forEach(forget);
     setFiles(format === "carousel" ? [...files, ...mapped] : mapped);
   }
   function move(i, d) {
@@ -1159,8 +1213,19 @@ function Composer({ onClose, onPublish }) {
       return c;
     });
   }
-  function removeFile(f) { f.job.cancel(); setFiles((prev) => prev.filter((x) => x.id !== f.id)); }
-  function switchFormat(k) { files.forEach((f) => f.job.cancel()); setFormat(k); setFiles([]); setPreview(false); }
+  // Stop a file's job and free its preview URLs.
+  function forget(f) { f.job.cancel(); dropOpt(f.job); URL.revokeObjectURL(f.src); }
+  function removeFile(f) { forget(f); setFiles((prev) => prev.filter((x) => x.id !== f.id)); }
+  function switchFormat(k) { files.forEach(forget); setFormat(k); setFiles([]); setPreview(false); }
+  // Muting re-runs the video's optimization without the audio track, so the upload has no sound.
+  function setMute(f, mute) {
+    f.job.cancel(); dropOpt(f.job);
+    const job = startMediaJob(f.file, { mute });
+    setFiles((prev) => prev.map((x) => (x.id === f.id ? { ...x, mute, job } : x)));
+  }
+  const MuteToggle = ({ f }) => f.type === "video" ? (
+    <label className="dp-mute"><input type="checkbox" checked={f.mute} onChange={(e) => setMute(f, e.target.checked)} />Mute</label>
+  ) : null;
 
   function wrap(before, after = before, ph = "text") {
     const el = taRef.current;
@@ -1186,7 +1251,7 @@ function Composer({ onClose, onPublish }) {
     runPublish(() => onPublish({
       id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
       format, title: title.trim() || null, body, caption: caption.trim(), tags,
-      items: files.map((f) => ({ type: f.type, src: f.src, job: f.job })),
+      items: files.map((f) => ({ type: f.type, src: f.src, job: f.job, mute: f.mute })),
     }), 450, 800);
   }
 
@@ -1199,6 +1264,9 @@ function Composer({ onClose, onPublish }) {
       <div className="dp-sheet" role="dialog" aria-modal="true" aria-label="New post">
         <div className="dp-sheet-h">
           <button type="button" className="dp-quiet" disabled={publishing} onClick={onClose}>Cancel</button>
+          {quota && <span className="dp-quota" data-out={outOfPosts} role="status">{outOfPosts
+            ? `No posts left today. Resets at ${new Date(quota.resets_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
+            : `${quota.remaining} of ${quota.limit} posts left today`}</span>}
           <button type="button" className="dp-primary" disabled={!valid} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
         </div>
         <div className="dp-tabs" role="tablist">
@@ -1234,11 +1302,12 @@ function Composer({ onClose, onPublish }) {
             single ? (
               <div style={{ display: "grid", gap: 12 }}>
                 {single.type === "video"
-                  ? <video className="dp-preview" src={single.src} controls playsInline />
-                  : <img className="dp-preview" src={single.src} alt="" />}
+                  ? <video key={srcOf(single)} className="dp-preview" src={srcOf(single)} controls playsInline muted={single.mute} />
+                  : <img className="dp-preview" src={srcOf(single)} alt="" />}
                 <div className="dp-inline">
                   <label>Replace<input type="file" className="dp-hide" accept={accept} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} /></label>
                   <button type="button" className="dp-quiet" onClick={() => removeFile(single)}>Remove</button>
+                  <MuteToggle f={single} />
                   <span className="dp-grow" />
                   <MediaStatus job={single.job} type={single.type} />
                 </div>
@@ -1268,10 +1337,10 @@ function Composer({ onClose, onPublish }) {
                   {files.map((f, i) => (
                     <li className="dp-file" key={f.id}>
                       <div className="dp-thumb">
-                        {f.type === "video" ? <video src={`${f.src}#t=0.1`} preload="metadata" muted playsInline /> : <img src={f.src} alt="" />}
+                        {f.type === "video" ? <video key={srcOf(f)} src={`${srcOf(f)}#t=0.1`} preload="metadata" muted playsInline /> : <img src={srcOf(f)} alt="" />}
                         <span className="dp-idx">{i + 1}</span>
                       </div>
-                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"} · <MediaStatus job={f.job} type={f.type} /></em></div>
+                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"} · <MediaStatus job={f.job} type={f.type} /></em><MuteToggle f={f} /></div>
                       <div className="dp-file-a">
                         <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
                         <button type="button" aria-label="Move later" disabled={i === files.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
@@ -1281,6 +1350,17 @@ function Composer({ onClose, onPublish }) {
                   ))}
                 </ol>
               )}
+            </div>
+          )}
+
+ {format !== "text" && files.length > 0 && (
+            <div className="dp-viewbar">
+              <span>Preview</span>
+              <div className="dp-seg2" role="group" aria-label="Preview">
+                <button type="button" aria-pressed={!showOpt} onClick={() => setShowOpt(false)}>Original</button>
+                <button type="button" aria-pressed={showOpt} disabled={!anyOpt} onClick={() => setShowOpt(true)}>Optimized</button>
+              </div>
+              {showOpt && !allDone && <span>Files still optimizing show the original.</span>}
             </div>
           )}
 
@@ -1769,6 +1849,7 @@ export default function App() {
   const [sound, setSound] = useState(false);
   const [composing, setComposing] = useState(false);
   const [toast, setToast] = useState(null);
+  const [quota, setQuota] = useState(null);
 
   const authed = auth === "authed";
   const guest = auth === "guest";
@@ -1804,6 +1885,26 @@ export default function App() {
     } else setAuth((a) => (a === "authed" || a === "handle" ? "login" : a));
   }, [loading, session, profile]);
 
+  // Real posts from Supabase, shown alongside the seed posts.
+  const uid = session?.user?.id ?? null;
+  useEffect(() => {
+    let live = true;
+    fetchPosts(uid).then((remote) => {
+      if (!live) return;
+      const ids = new Set(remote.map((p) => p.id));
+      setPosts((ps) => [...remote, ...ps.filter((p) => !p.remote && !ids.has(p.id))].sort((a, b) => b.createdAt - a.createdAt));
+    }, (e) => console.error("Couldn't load posts", e));
+    return () => { live = false; };
+  }, [uid]);
+
+  // How many posts are left today, fetched each time the composer opens.
+  useEffect(() => {
+    if (!composing || !supabase || !uid) return;
+    let live = true;
+    fetchQuota().then((q) => { if (live) setQuota(q); }, (e) => console.error("Couldn't load post limit", e));
+    return () => { live = false; };
+  }, [composing, uid]);
+
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(null), 2600);
@@ -1838,18 +1939,21 @@ export default function App() {
   const toggleFollow = (h) => {
     if (!authed) { gate("follow people"); return; }
     const was = following.has(h);
+    logAction(was ? "user.unfollow" : "user.follow", { handle: h });
     setFollowing((prev) => { const n = new Set(prev); was ? n.delete(h) : n.add(h); return n; });
     setToast(was ? `Unfollowed @${h}` : PEOPLE[h]?.followsYou ? `You and @${h} are now friends` : `Following @${h}`);
   };
   const toggleSub = (t) => {
     if (!authed) { gate("subscribe to tags"); return; }
     const was = subs.has(t);
+    logAction(was ? "tag.unsubscribe" : "tag.subscribe", { tag: t });
     setSubs((prev) => { const n = new Set(prev); was ? n.delete(t) : n.add(t); return n; });
     setToast(was ? `Unsubscribed from #${t}` : `Subscribed to #${t}. Find it in Topics.`);
   };
   const countOf = (id) => (comments[id] || []).filter((c) => !c.deleted).length;
   const toggleSave = (post) => {
     const was = saved.has(post.id);
+    logAction(was ? "post.unsave" : "post.save", { post_id: post.id });
     setSaved((prev) => { const n = new Set(prev); was ? n.delete(post.id) : n.add(post.id); return n; });
     setToast(was ? "Removed from saved" : "Saved");
   };
@@ -1864,6 +1968,54 @@ export default function App() {
     try { await navigator.clipboard.writeText(url); setToast("Link copied"); }
     catch { setToast(url); }
   };
+  // Real posts go through the API; seed and local-only posts are just removed. Returns true when deleted.
+  const removePost = async (post) => {
+    if (supabase && (post.remote || typeof post.id === "string")) {
+      try { await deletePost(post.id); }
+      catch (e) { console.error("Delete failed", e); setToast(`Couldn't delete: ${e.message}`); return false; }
+    }
+    logAction("post.delete", { post_id: post.id, format: post.format });
+    setPosts((ps) => ps.filter((x) => x.id !== post.id));
+    if (view === "post") goFeed();
+    setToast("Post deleted");
+    return true;
+  };
+
+  // Waits for optimization, then uploads through the media API. Logs how long each phase took.
+  const uploadPost = async (p, jobs, items) => {
+    const drop = (msg) => {
+      items.forEach((it) => URL.revokeObjectURL(it.src));
+      setPosts((ps) => ps.filter((x) => x.id !== p.id));
+      setToast(msg);
+    };
+    setToast("Optimizing media");
+    const t0 = performance.now();
+    let results;
+    try { results = await Promise.all(jobs.map((j) => j.promise)); }
+    catch (e) { drop(`Couldn't optimize a file: ${e.message}`); return; }
+    const t1 = performance.now();
+    let id = p.id;
+    if (supabase) {
+      setToast("Uploading");
+      try {
+        ({ post_id: id } = await publishMediaPost({
+          type: toDbType(p.format), title: p.title, caption: p.caption || null, tags: p.tags, items: results,
+          onProgress: ({ done, total }) => { if (total > 1) setToast(`Uploading ${done} of ${total}`); },
+        }));
+      } catch (e) { console.error("Upload failed", e); logAction("post.create_failed", { format: p.format, code: e.code, error: e.message }); drop(`Couldn't publish: ${e.message}`); return; }
+    }
+    const t2 = performance.now();
+    const bytes = results.reduce((n, r) => n + r.size + (r.preview?.size || 0), 0);
+    console.info(`[publish] ${p.format}, ${results.length} file(s), ${(bytes / 1e6).toFixed(2)} MB: optimize wait ${Math.round(t1 - t0)} ms, upload ${Math.round(t2 - t1)} ms, total ${Math.round(t2 - t0)} ms`);
+    const done = items.map((it, i) => {
+      const r = results[i];
+      URL.revokeObjectURL(it.src);
+      return { type: it.type, src: URL.createObjectURL(r.file), ...(it.type === "video" ? { poster: URL.createObjectURL(r.preview) } : {}), media: r };
+    });
+    logAction("post.create", { post_id: id, format: p.format, files: results.length, bytes, ms: Math.round(t2 - t0) });
+    setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, id, items: done, status: "posted" } : x)));
+    setToast("Published");
+  };
   const current = view === "post" ? posts.find((p) => String(p.id) === postId && p.status !== "pending_upload") || null : null;
 
   const groups = groupByDay(posts);
@@ -1871,7 +2023,7 @@ export default function App() {
   const live = posts.filter((p) => p.status !== "pending_upload");
   const handleOf = (p) => (p.mine && username ? username : p.handle);
   const entry = (p) => ({ post: p, username, canAct: authed, onGate: gate, commentCount: countOf(p.id), onOpen: openPost,
-    onShare: share, saved: saved.has(p.id), onSave: toggleSave });
+    onShare: share, saved: saved.has(p.id), onSave: toggleSave, onDelete: removePost });
   const friends = [...following].filter((h) => PEOPLE[h]?.followsYou).sort();
   const showTopics = authed && subs.size > 0;
 
@@ -1909,7 +2061,7 @@ export default function App() {
                 <>
                   <PostEntry detail post={current} username={username} canAct={authed} onGate={gate}
                     commentCount={countOf(current.id)} onOpen={openPost} onShare={share}
-                    saved={saved.has(current.id)} onSave={toggleSave} />
+                    saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} />
                   <Comments list={comments[current.id] || []} update={updateComments(current.id)}
                     username={username} canAct={authed} onGate={gate} onSignIn={goLogin} />
                 </>
@@ -1978,26 +2130,27 @@ export default function App() {
       </nav>
 
       {composing && (
-        <Composer onClose={() => setComposing(false)}
-          onPublish={(p) => {
-            const pending = p.format !== "text"; // text has no files to upload
+        <Composer quota={quota} onClose={() => setComposing(false)}
+          onPublish={async (p) => {
+            const close = () => { setComposing(false); setView("feed"); window.scrollTo(0, 0); };
+            if (p.format === "text") {
+              let saved = {};
+              if (supabase) {
+                try { saved = await createTextPost(uid, { title: p.title, body: p.body, tags: p.tags }); }
+                catch (e) { setToast(`Couldn't publish: ${e.message}`); return; }
+              }
+              logAction("post.create", { post_id: saved.id ?? p.id, format: "text" });
+              setPosts((ps) => [{ ...p, ...saved, items: [], status: "posted" }, ...ps]);
+              setQuota((q) => (q ? { ...q, used: q.used + 1, remaining: Math.max(0, q.remaining - 1) } : q));
+              close(); setToast("Published");
+              return;
+            }
             const jobs = p.items.map((it) => it.job);
             const items = p.items.map(({ job, ...it }) => it);
-            setPosts((ps) => [{ ...p, items, status: pending ? "pending_upload" : "posted" }, ...ps]);
-            setComposing(false); setView("feed"); window.scrollTo(0, 0);
-            if (pending) {
-              setToast("Optimizing media");
-              Promise.allSettled(jobs.map((j) => j.promise)).then((rs) => {
-                const done = items.map((it, i) => {
-                  const r = rs[i].status === "fulfilled" ? rs[i].value : null;
-                  if (!r) return it;
-                  URL.revokeObjectURL(it.src);
-                  return { type: it.type, src: URL.createObjectURL(r.file), ...(it.type === "video" ? { poster: URL.createObjectURL(r.preview) } : {}), media: r };
-                });
-                setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, items: done, status: "posted" } : x)));
-                setToast("Published");
-              });
-            } else setToast("Published");
+            setPosts((ps) => [{ ...p, items, status: "pending_upload" }, ...ps]);
+            setQuota((q) => (q ? { ...q, used: q.used + 1, remaining: Math.max(0, q.remaining - 1) } : q));
+            close();
+            uploadPost(p, jobs, items);
           }} />
       )}
       {story !== null && storyPosts[story] && (

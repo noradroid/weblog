@@ -103,27 +103,69 @@ function videoElementPoster(file) {
   });
 }
 
-async function processVideo(file, onProgress, signal) {
+const MUTE_FAILED = "The sound couldn't be removed from this video. Try another file, or turn off Mute.";
+
+async function processVideo(file, onProgress, signal, mute) {
   const keepOriginal = async () => {
     const info = await videoElementPoster(file);
-    return { file, mime: file.type, size: file.size, width: info.width, height: info.height, duration: info.duration, preview: info.preview, originalSize: file.size, optimized: false };
+    return { file, mime: file.type, size: file.size, width: info.width, height: info.height, duration: info.duration, preview: info.preview, originalSize: file.size, optimized: false, muted: false };
   };
-  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") return keepOriginal();
+  // Muted: the uploaded file must have no audio track, so falling back to the original is not allowed.
+  const fallback = async () => {
+    if (!mute) return keepOriginal();
+    try {
+      return await remuxMuted(file, onProgress, signal);
+    } catch (e) {
+      if (signal.aborted) throw e;
+      throw new MediaError(MUTE_FAILED);
+    }
+  };
+  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") return fallback();
+  let out;
   try {
-    return (await transcodeVideo(file, onProgress, signal)) || (await keepOriginal());
+    out = await transcodeVideo(file, onProgress, signal, mute);
   } catch (e) {
     if (signal.aborted) throw e;
-    return keepOriginal();
+    out = null;
+  }
+  if (!out || (mute && !out.muted)) return fallback();
+  return out;
+}
+
+// Copies the video stream as it is (re-encoding only if the container needs it) and drops the audio.
+// Works without WebCodecs for most MP4 and WebM files.
+async function remuxMuted(file, onProgress, signal) {
+  const mb = await import("mediabunny");
+  const info = await videoElementPoster(file);
+  const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
+  try {
+    const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
+    const conversion = await mb.Conversion.init({ input, output, tracks: "primary", audio: { discard: true }, showWarnings: false });
+    const lostVideo = conversion.discardedTracks.some((d) => d.track.isVideoTrack() && d.reason !== "discarded_by_user");
+    if (!conversion.isValid || lostVideo) throw new MediaError(MUTE_FAILED);
+    const onAbort = () => conversion.cancel();
+    signal.addEventListener("abort", onAbort);
+    conversion.onProgress = (p) => onProgress(p);
+    try {
+      await conversion.execute();
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
+    if (signal.aborted) throw new DOMException("Aborted", "AbortError");
+    const out = new Blob([output.target.buffer], { type: "video/mp4" });
+    return { file: out, mime: "video/mp4", size: out.size, width: info.width, height: info.height, duration: info.duration, preview: info.preview, originalSize: file.size, optimized: true, muted: true };
+  } finally {
+    input.dispose();
   }
 }
 
-async function transcodeVideo(file, onProgress, signal) {
+async function transcodeVideo(file, onProgress, signal, mute) {
   const mb = await import("mediabunny");
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
   try {
     const track = await input.getPrimaryVideoTrack().catch(() => null);
     if (!track || !(await track.canDecode())) return null;
-    const audio = await input.getPrimaryAudioTrack().catch(() => null);
+    const audio = mute ? null : await input.getPrimaryAudioTrack().catch(() => null);
     const duration = await input.computeDuration();
     const w = track.displayWidth, h = track.displayHeight;
 
@@ -141,10 +183,11 @@ async function transcodeVideo(file, onProgress, signal) {
     const conversion = await mb.Conversion.init({
       input, output, tracks: "primary",
       video: { ...box, fit: "fill", codec: "avc", quality: new mb.Quality({ bitrate: vbps }), forceTranscode: true },
-      audio: { codec: acodec, quality: new mb.Quality({ bitrate: AUDIO_BPS }), forceTranscode: true },
+      audio: mute ? { discard: true } : { codec: acodec, quality: new mb.Quality({ bitrate: AUDIO_BPS }), forceTranscode: true },
+      showWarnings: false,
     });
     const lostTrack = conversion.discardedTracks.some((d) => d.reason !== "discarded_by_user");
-    const original = { file, mime: file.type, size: file.size, width: w, height: h, duration, preview: preview.blob, originalSize: file.size, optimized: false };
+    const original = { file, mime: file.type, size: file.size, width: w, height: h, duration, preview: preview.blob, originalSize: file.size, optimized: false, muted: false };
     if (!conversion.isValid || lostTrack) return original;
 
     const onAbort = () => conversion.cancel();
@@ -157,8 +200,17 @@ async function transcodeVideo(file, onProgress, signal) {
     }
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     const out = new Blob([output.target.buffer], { type: "video/mp4" });
-    if (out.size >= file.size) return original;
-    return { file: out, mime: "video/mp4", size: out.size, width: box.width, height: box.height, duration, preview: preview.blob, originalSize: file.size, optimized: true };
+    const result = { file: out, mime: "video/mp4", size: out.size, width: box.width, height: box.height, duration, preview: preview.blob, originalSize: file.size, optimized: true, muted: !!mute };
+    if (out.size < file.size) return result;
+    if (!mute) return original;
+    // Muted but no smaller: a plain copy without the audio is usually smaller still.
+    try {
+      const copy = await remuxMuted(file, () => {}, signal);
+      return copy.size < out.size ? copy : result;
+    } catch (e) {
+      if (signal.aborted) throw e;
+      return result;
+    }
   } finally {
     input.dispose();
   }
@@ -166,7 +218,8 @@ async function transcodeVideo(file, onProgress, signal) {
 
 let queue = Promise.resolve();
 
-export function startMediaJob(file) {
+// options.mute: drop the audio track from a video (the uploaded file has no sound at all).
+export function startMediaJob(file, { mute = false } = {}) {
   const ctrl = new AbortController();
   const listeners = new Set();
   let state = { status: "queued", progress: 0, result: null, error: null };
@@ -176,7 +229,7 @@ export function startMediaJob(file) {
     if (ctrl.signal.aborted) throw new DOMException("Aborted", "AbortError");
     set({ status: "processing" });
     return file.type.startsWith("video/")
-      ? processVideo(file, (p) => set({ progress: p }), ctrl.signal)
+      ? processVideo(file, (p) => set({ progress: p }), ctrl.signal, mute)
       : processImage(file);
   };
   const promise = queue.then(run, run).then(
@@ -192,6 +245,7 @@ export function startMediaJob(file) {
 
   return {
     file,
+    mute,
     promise,
     cancel: () => ctrl.abort(),
     getState: () => state,
