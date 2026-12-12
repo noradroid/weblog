@@ -6,6 +6,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
 import { startMediaJob } from "./media.js";
+import { useFlag } from "./flags.js";
 import { supabase } from "./supabase.js";
 import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
@@ -663,11 +664,14 @@ const PEOPLE = {
 };
 const fmtSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
-function jobLabel(job, type) {
+// dev_mode: optimizing reads as uploading, and the size savings are hidden.
+function jobLabel(job, type, dev) {
   const st = job.getState();
-  if (st.status === "queued") return "Waiting to optimize";
-  if (st.status === "processing") return type === "video" ? `Optimizing ${Math.round(st.progress * 100)}%` : "Optimizing";
+  const verb = dev ? "Uploading" : "Optimizing";
+  if (st.status === "queued") return dev ? "Waiting to upload" : "Waiting to optimize";
+  if (st.status === "processing") return type === "video" ? `${verb}… ${Math.round(st.progress * 100)}%` : `${verb}…`;
   if (st.status === "error") return st.error;
+  if (st.status === "done" && st.result && dev) return st.result.muted ? "No sound" : "";
   if (st.status === "done" && st.result) {
     const r = st.result;
     const size = r.optimized ? `${fmtSize(r.originalSize)} → ${fmtSize(r.size)}` : "Original kept";
@@ -676,9 +680,9 @@ function jobLabel(job, type) {
   return "";
 }
 
-function MediaStatus({ job, type }) {
-  const label = jobLabel(job, type);
-  return label ? <span className="dp-mstat" data-state={job.getState().status} role="status">{label}</span> : null;
+function MediaStatus({ job, type, dev, prefix = "" }) {
+  const label = jobLabel(job, type, dev);
+  return label ? <span className="dp-mstat" data-state={job.getState().status} role="status">{prefix}{label}</span> : null;
 }
 
 const fmtCount = (n) => (n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1).replace(/\.0$/, "")}k` : String(n));
@@ -1147,6 +1151,7 @@ function Composer({ onClose, onPublish, quota }) {
   filesRef.current = files;
   const published = useRef(false);
   const [, bump] = useReducer((x) => x + 1, 0);
+  const dev = useFlag("dev_mode");
   // Original or optimized file in the previews. Optimized URLs are made once per finished job.
   const [showOpt, setShowOpt] = useState(false);
   const optUrls = useRef(new Map()); // job -> object URL of its result
@@ -1157,7 +1162,7 @@ function Composer({ onClose, onPublish, quota }) {
     if (!url) { url = URL.createObjectURL(st.result.file); optUrls.current.set(f.job, url); }
     return url;
   };
-  const srcOf = (f) => (showOpt && optSrc(f)) || f.src;
+  const srcOf = (f) => ((dev || showOpt) && optSrc(f)) || f.src; // dev_mode: swap in the optimized file once it is ready
   const dropOpt = (job) => { const u = optUrls.current.get(job); if (u) { URL.revokeObjectURL(u); optUrls.current.delete(job); } };
   const anyOpt = files.some((f) => optSrc(f));
   const allDone = files.every((f) => f.job.getState().status === "done");
@@ -1309,7 +1314,7 @@ function Composer({ onClose, onPublish, quota }) {
                   <button type="button" className="dp-quiet" onClick={() => removeFile(single)}>Remove</button>
                   <MuteToggle f={single} />
                   <span className="dp-grow" />
-                  <MediaStatus job={single.job} type={single.type} />
+                  <MediaStatus job={single.job} type={single.type} dev={dev} />
                 </div>
               </div>
             ) : (
@@ -1340,7 +1345,7 @@ function Composer({ onClose, onPublish, quota }) {
                         {f.type === "video" ? <video key={srcOf(f)} src={`${srcOf(f)}#t=0.1`} preload="metadata" muted playsInline /> : <img src={srcOf(f)} alt="" />}
                         <span className="dp-idx">{i + 1}</span>
                       </div>
-                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"} · <MediaStatus job={f.job} type={f.type} /></em><MuteToggle f={f} /></div>
+                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"}<MediaStatus job={f.job} type={f.type} dev={dev} prefix=" · " /></em><MuteToggle f={f} /></div>
                       <div className="dp-file-a">
                         <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
                         <button type="button" aria-label="Move later" disabled={i === files.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
@@ -1353,7 +1358,7 @@ function Composer({ onClose, onPublish, quota }) {
             </div>
           )}
 
- {format !== "text" && files.length > 0 && (
+          {!dev && format !== "text" && files.length > 0 && (
             <div className="dp-viewbar">
               <span>Preview</span>
               <div className="dp-seg2" role="group" aria-label="Preview">
@@ -1827,6 +1832,7 @@ export default function App() {
   const [look, setLookState] = useState(DEFAULT_LOOK);
   const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
   const { session, profile, loading, signInWithGoogle, signOut, isUsernameTaken, createProfile } = useAuth();
+  const dev = useFlag("dev_mode");
   const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
   const [username, setUsername] = useState(null);
   const [suggestion, setSuggestion] = useState("");
@@ -1988,7 +1994,7 @@ export default function App() {
       setPosts((ps) => ps.filter((x) => x.id !== p.id));
       setToast(msg);
     };
-    setToast("Optimizing media");
+    setToast(dev ? "Uploading" : "Optimizing media");
     const t0 = performance.now();
     let results;
     try { results = await Promise.all(jobs.map((j) => j.promise)); }
