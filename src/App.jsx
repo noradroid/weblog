@@ -900,13 +900,14 @@ function Lightbox({ items, start, onClose }) {
     return () => { document.body.style.overflow = overflow; opener && opener.focus && opener.focus(); };
   }, []);
   useEffect(() => {
+    // Capture, and Escape stops there, so a dialog underneath (the composer) stays open.
     const onKey = (e) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") { e.stopPropagation(); onClose(); }
       else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   });
 
   return (
@@ -920,7 +921,7 @@ function Lightbox({ items, start, onClose }) {
         if (Math.abs(dx) > 50) (dx < 0 ? next : prev)();
       }}>
       {it.type === "video"
-        ? <video key={i} src={it.src} poster={it.poster} controls autoPlay playsInline />
+        ? <video key={i} src={it.src} poster={it.poster} muted={it.muted} controls autoPlay playsInline />
         : <img key={i} src={it.src} alt="" draggable={false} />}
       <button type="button" className="dp-lb-x" ref={closeRef} aria-label="Close" onClick={onClose}><X size={22} /></button>
       {items.length > 1 && <span className="dp-lb-n">{i + 1}/{items.length}</span>}
@@ -1146,6 +1147,7 @@ function Composer({ onClose, onPublish, quota }) {
   const [files, setFiles] = useState([]);
   const [tags, setTags] = useState([]);
   const [preview, setPreview] = useState(false);
+  const [viewing, setViewing] = useState(null); // index of the draft item open in the lightbox
   const taRef = useRef(null);
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -1341,10 +1343,10 @@ function Composer({ onClose, onPublish, quota }) {
                 <ol className="dp-files" aria-label="Order in the post">
                   {files.map((f, i) => (
                     <li className="dp-file" key={f.id}>
-                      <div className="dp-thumb">
+                      <button type="button" className="dp-thumb dp-zoom" aria-label={`View ${f.name}`} onClick={() => setViewing(i)}>
                         {f.type === "video" ? <video key={srcOf(f)} src={`${srcOf(f)}#t=0.1`} preload="metadata" muted playsInline /> : <img src={srcOf(f)} alt="" />}
                         <span className="dp-idx">{i + 1}</span>
-                      </div>
+                      </button>
                       <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"}<MediaStatus job={f.job} type={f.type} dev={dev} prefix=" · " /></em><MuteToggle f={f} /></div>
                       <div className="dp-file-a">
                         <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
@@ -1377,6 +1379,9 @@ function Composer({ onClose, onPublish, quota }) {
             detected={textTags({ title, body: format === "text" ? body : "", caption: format === "text" ? "" : caption })} />
         </div>
       </div>
+      {viewing !== null && files[viewing] && (
+        <Lightbox items={files.map((f) => ({ type: f.type, src: srcOf(f), muted: f.mute }))} start={viewing} onClose={() => setViewing(null)} />
+      )}
     </div>
   );
 }

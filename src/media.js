@@ -1,3 +1,5 @@
+import { limitError } from "./limits.js";
+
 const IMAGE_EDGE = 2048;
 const IMAGE_WEBP_Q = 0.8;
 const IMAGE_JPEG_Q = 0.82;
@@ -8,6 +10,7 @@ const VIDEO_BPS = 2_000_000;
 const AUDIO_BPS = 96_000;
 const SOURCE_CAP = 0.7;
 const MIN_VIDEO_BPS = 300_000;
+const POOL_SIZE = { video: 2, image: 3 }; // jobs optimizing at once, per kind
 
 export class MediaError extends Error {}
 
@@ -159,6 +162,33 @@ async function remuxMuted(file, onProgress, signal) {
   }
 }
 
+function videoBitrate(size, duration, audio) {
+  const srcBps = duration ? (size * 8) / duration : Infinity;
+  return Math.min(VIDEO_BPS, Math.max(MIN_VIDEO_BPS, Math.round(srcBps * SOURCE_CAP - (audio ? AUDIO_BPS : 0))));
+}
+
+// Predicts the uploaded file from the metadata alone, the way processVideo will choose it, so a file
+// that will end up over the limit is refused before it is optimized. Null when it can't tell.
+async function estimate(file, mute) {
+  if (!file.type.startsWith("video/")) return file.type === "image/gif" ? { mime: file.type, size: file.size, optimized: false } : null;
+  const original = { mime: file.type, size: file.size, optimized: false };
+  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") return mute ? null : original;
+  const mb = await import("mediabunny");
+  const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
+  try {
+    const duration = await input.computeDuration();
+    if (!duration) return null;
+    const audio = !mute && Boolean(await input.getPrimaryAudioTrack().catch(() => null));
+    const size = Math.round(((videoBitrate(file.size, duration, audio) + (audio ? AUDIO_BPS : 0)) * duration) / 8);
+    // An unmuted re-encode that isn't smaller is thrown away for the original.
+    return size < file.size || mute ? { mime: "video/mp4", size, optimized: true } : original;
+  } catch {
+    return null;
+  } finally {
+    input.dispose();
+  }
+}
+
 async function transcodeVideo(file, onProgress, signal, mute) {
   const mb = await import("mediabunny");
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
@@ -175,8 +205,7 @@ async function transcodeVideo(file, onProgress, signal, mute) {
     const preview = await encode(frame.canvas, frame.canvas.width, frame.canvas.height, PREVIEW_EDGE, PREVIEW_Q);
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
-    const srcBps = duration ? (file.size * 8) / duration : Infinity;
-    const vbps = Math.min(VIDEO_BPS, Math.max(MIN_VIDEO_BPS, Math.round(srcBps * SOURCE_CAP - (audio ? AUDIO_BPS : 0))));
+    const vbps = videoBitrate(file.size, duration, Boolean(audio));
     const box = fitEven(w, h, VIDEO_EDGE);
     const acodec = (await mb.canEncodeAudio("aac")) ? "aac" : "opus";
     const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
@@ -216,7 +245,22 @@ async function transcodeVideo(file, onProgress, signal, mute) {
   }
 }
 
-let queue = Promise.resolve();
+const aborted = () => new DOMException("Aborted", "AbortError");
+const pools = { video: { active: 0, waiting: [] }, image: { active: 0, waiting: [] } };
+
+// Waits for a free slot in the kind's pool; resolves with a release function. Rejects if aborted while waiting.
+function acquire(kind, signal) {
+  const pool = pools[kind];
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(aborted());
+    const release = () => { pool.active--; pool.waiting.shift()?.(); };
+    const go = () => { signal.removeEventListener("abort", onAbort); pool.active++; resolve(release); };
+    const onAbort = () => { pool.waiting.splice(pool.waiting.indexOf(go), 1); reject(aborted()); };
+    if (pool.active < POOL_SIZE[kind]) return go();
+    pool.waiting.push(go);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+}
 
 // options.mute: drop the audio track from a video (the uploaded file has no sound at all).
 export function startMediaJob(file, { mute = false } = {}) {
@@ -225,14 +269,26 @@ export function startMediaJob(file, { mute = false } = {}) {
   let state = { status: "queued", progress: 0, result: null, error: null };
   const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 
+  const video = file.type.startsWith("video/");
   const run = async () => {
-    if (ctrl.signal.aborted) throw new DOMException("Aborted", "AbortError");
-    set({ status: "processing" });
-    return file.type.startsWith("video/")
-      ? processVideo(file, (p) => set({ progress: p }), ctrl.signal, mute)
-      : processImage(file);
+    const guess = await estimate(file, mute);
+    if (ctrl.signal.aborted) throw aborted();
+    const early = guess && limitError(guess, { estimate: true });
+    if (early) throw new MediaError(early);
+    const release = await acquire(video ? "video" : "image", ctrl.signal);
+    let result;
+    try {
+      set({ status: "processing" });
+      result = video ? await processVideo(file, (p) => set({ progress: p }), ctrl.signal, mute) : await processImage(file);
+    } finally {
+      release();
+    }
+    if (ctrl.signal.aborted) throw aborted();
+    const tooBig = limitError(result);
+    if (tooBig) throw new MediaError(tooBig);
+    return result;
   };
-  const promise = queue.then(run, run).then(
+  const promise = run().then(
     (result) => { set({ status: "done", progress: 1, result }); return result; },
     (e) => {
       set(ctrl.signal.aborted
@@ -241,7 +297,7 @@ export function startMediaJob(file, { mute = false } = {}) {
       throw e;
     },
   );
-  queue = promise.catch(() => {});
+  promise.catch(() => {});
 
   return {
     file,
