@@ -1,4 +1,4 @@
-import { limitError } from "./limits.js";
+import { MAX_VIDEO_BYTES, limitError } from "./limits.js";
 
 const IMAGE_EDGE = 2048;
 const IMAGE_WEBP_Q = 0.8;
@@ -10,6 +10,8 @@ const VIDEO_BPS = 2_000_000;
 const AUDIO_BPS = 96_000;
 const SOURCE_CAP = 0.7;
 const MIN_VIDEO_BPS = 300_000;
+const SQUEEZE = 0.9; // a video just over the limit may drop to 90% of its usual bitrate to fit
+const FIT_TARGET = 0.95; // aim under the limit, for container overhead and encoder overshoot
 const POOL_SIZE = { video: 2, image: 3 }; // jobs optimizing at once, per kind
 
 export class MediaError extends Error {}
@@ -162,9 +164,14 @@ async function remuxMuted(file, onProgress, signal) {
   }
 }
 
+// Only a file that would land just over the limit is squeezed; anything further over keeps its bitrate and is refused.
 function videoBitrate(size, duration, audio) {
   const srcBps = duration ? (size * 8) / duration : Infinity;
-  return Math.min(VIDEO_BPS, Math.max(MIN_VIDEO_BPS, Math.round(srcBps * SOURCE_CAP - (audio ? AUDIO_BPS : 0))));
+  const abps = audio ? AUDIO_BPS : 0;
+  const vbps = Math.min(VIDEO_BPS, Math.max(MIN_VIDEO_BPS, Math.round(srcBps * SOURCE_CAP - abps)));
+  if (!duration || ((vbps + abps) * duration) / 8 <= MAX_VIDEO_BYTES) return vbps;
+  const fit = Math.floor((MAX_VIDEO_BYTES * 8 * FIT_TARGET) / duration) - abps;
+  return fit >= vbps * SQUEEZE && fit >= MIN_VIDEO_BPS ? fit : vbps;
 }
 
 // Predicts the uploaded file from the metadata alone, the way processVideo will choose it, so a file

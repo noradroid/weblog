@@ -664,14 +664,14 @@ const PEOPLE = {
 };
 const fmtSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
-// dev_mode: optimizing reads as uploading, and the size savings are hidden.
+// Without dev_mode, optimizing reads as uploading and the size savings are hidden.
 function jobLabel(job, type, dev) {
   const st = job.getState();
-  const verb = dev ? "Uploading" : "Optimizing";
-  if (st.status === "queued") return dev ? "Waiting to upload" : "Waiting to optimize";
+  const verb = dev ? "Optimizing" : "Uploading";
+  if (st.status === "queued") return dev ? "Waiting to optimize" : "Waiting to upload";
   if (st.status === "processing") return type === "video" ? `${verb}… ${Math.round(st.progress * 100)}%` : `${verb}…`;
   if (st.status === "error") return st.error;
-  if (st.status === "done" && st.result && dev) return st.result.muted ? "No sound" : "";
+  if (st.status === "done" && st.result && !dev) return st.result.muted ? "No sound" : "";
   if (st.status === "done" && st.result) {
     const r = st.result;
     const size = r.optimized ? `${fmtSize(r.originalSize)} → ${fmtSize(r.size)}` : "Original kept";
@@ -1164,7 +1164,7 @@ function Composer({ onClose, onPublish, quota }) {
     if (!url) { url = URL.createObjectURL(st.result.file); optUrls.current.set(f.job, url); }
     return url;
   };
-  const srcOf = (f) => ((dev || showOpt) && optSrc(f)) || f.src; // dev_mode: swap in the optimized file once it is ready
+  const srcOf = (f) => ((!dev || showOpt) && optSrc(f)) || f.src; // without dev_mode the optimized file is swapped in once ready
   const dropOpt = (job) => { const u = optUrls.current.get(job); if (u) { URL.revokeObjectURL(u); optUrls.current.delete(job); } };
   const anyOpt = files.some((f) => optSrc(f));
   const allDone = files.every((f) => f.job.getState().status === "done");
@@ -1230,6 +1230,7 @@ function Composer({ onClose, onPublish, quota }) {
     const job = startMediaJob(f.file, { mute });
     setFiles((prev) => prev.map((x) => (x.id === f.id ? { ...x, mute, job } : x)));
   }
+  const setDuration = (f, d) => { if (isFinite(d)) setFiles((prev) => prev.map((x) => (x.id === f.id ? { ...x, duration: d } : x))); };
   const MuteToggle = ({ f }) => f.type === "video" ? (
     <label className="dp-mute"><input type="checkbox" checked={f.mute} onChange={(e) => setMute(f, e.target.checked)} />Mute</label>
   ) : null;
@@ -1309,13 +1310,14 @@ function Composer({ onClose, onPublish, quota }) {
             single ? (
               <div style={{ display: "grid", gap: 12 }}>
                 {single.type === "video"
-                  ? <video key={srcOf(single)} className="dp-preview" src={srcOf(single)} controls playsInline muted={single.mute} />
+                  ? <video key={srcOf(single)} className="dp-preview" src={srcOf(single)} controls playsInline muted={single.mute} onLoadedMetadata={(e) => setDuration(single, e.currentTarget.duration)} />
                   : <img className="dp-preview" src={srcOf(single)} alt="" />}
                 <div className="dp-inline">
                   <label>Replace<input type="file" className="dp-hide" accept={accept} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} /></label>
                   <button type="button" className="dp-quiet" onClick={() => removeFile(single)}>Remove</button>
                   <MuteToggle f={single} />
                   <span className="dp-grow" />
+                  {single.duration > 0 && <span className="dp-mstat">{fmtDur(single.duration)}</span>}
                   <MediaStatus job={single.job} type={single.type} dev={dev} />
                 </div>
               </div>
@@ -1344,10 +1346,10 @@ function Composer({ onClose, onPublish, quota }) {
                   {files.map((f, i) => (
                     <li className="dp-file" key={f.id}>
                       <button type="button" className="dp-thumb dp-zoom" aria-label={`View ${f.name}`} onClick={() => setViewing(i)}>
-                        {f.type === "video" ? <video key={srcOf(f)} src={`${srcOf(f)}#t=0.1`} preload="metadata" muted playsInline /> : <img src={srcOf(f)} alt="" />}
+                        {f.type === "video" ? <video key={srcOf(f)} src={`${srcOf(f)}#t=0.1`} preload="metadata" muted playsInline onLoadedMetadata={(e) => setDuration(f, e.currentTarget.duration)} /> : <img src={srcOf(f)} alt="" />}
                         <span className="dp-idx">{i + 1}</span>
                       </button>
-                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? "Video" : "Photo"}<MediaStatus job={f.job} type={f.type} dev={dev} prefix=" · " /></em><MuteToggle f={f} /></div>
+                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? `Video${f.duration > 0 ? ` ${fmtDur(f.duration)}` : ""}` : "Photo"}<MediaStatus job={f.job} type={f.type} dev={dev} prefix=" · " /></em><MuteToggle f={f} /></div>
                       <div className="dp-file-a">
                         <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
                         <button type="button" aria-label="Move later" disabled={i === files.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
@@ -1360,7 +1362,7 @@ function Composer({ onClose, onPublish, quota }) {
             </div>
           )}
 
-          {!dev && format !== "text" && files.length > 0 && (
+          {dev && format !== "text" && files.length > 0 && (
             <div className="dp-viewbar">
               <span>Preview</span>
               <div className="dp-seg2" role="group" aria-label="Preview">
@@ -1999,7 +2001,7 @@ export default function App() {
       setPosts((ps) => ps.filter((x) => x.id !== p.id));
       setToast(msg);
     };
-    setToast(dev ? "Uploading" : "Optimizing media");
+    setToast(dev ? "Optimizing media" : "Uploading");
     const t0 = performance.now();
     let results;
     try { results = await Promise.all(jobs.map((j) => j.promise)); }
