@@ -345,6 +345,9 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 /* profile */
 .dp-prof-h{display:flex;justify-content:space-between;align-items:flex-start;padding:var(--s5) 0 var(--s4)}
 .dp-handle-lg{font-family:var(--display);font-size:36px;font-weight:600;letter-spacing:-0.02em;line-height:1.1;overflow-wrap:anywhere}
+.dp-sr{position:absolute;width:1px;height:1px;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dp-prof-meta{margin-top:0}
+.dp-prof-h+.dp-ptabs{margin-top:0}
 .dp-prof-a{display:flex;align-items:center;gap:var(--s4);flex:none}
 .dp-blog-desc{margin-top:var(--s3);color:var(--ink2);white-space:pre-line;max-width:36em;overflow-wrap:anywhere}
 .dp-blog-ed{display:grid;gap:var(--s5);padding:var(--s4) 0 var(--s5);border-top:1px solid var(--rule)}
@@ -1821,8 +1824,9 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
       <div className="dp-main">
         <div className="dp-prof-h">
           <div>
-            <h1 className="dp-handle-lg">{blog.name || `@${username}`}{badge ? <span className="dp-pill">{badge}</span> : null}</h1>
-            <p className="dp-ink3">{blog.name ? `@${username} · ` : ""}{plural(posts.length, "post")}</p>
+            {/* The name is already in the top bar, so the heading is for screen readers only. */}
+            <h1 className="dp-sr">{blog.name || `@${username}`}</h1>
+            <p className="dp-ink3 dp-prof-meta">{blog.name ? `@${username} · ` : ""}{plural(posts.length, "post")}{badge ? <span className="dp-pill">{badge}</span> : null}</p>
             {blog.description && <p className="dp-blog-desc">{blog.description}</p>}
           </div>
           {own
