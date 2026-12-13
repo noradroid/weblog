@@ -2269,7 +2269,7 @@ export default function App() {
       return showSeed ? [...rest, ...SEED].sort((a, b) => b.createdAt - a.createdAt) : rest;
     });
   }, [showSeed]);
-  const [view, setView] = useState(() => routeFromPath().view); // feed | profile | post | user | tag | topics
+  const [view, setView] = useState(() => routeFromPath().view); // feed | post | user | tag | topics (your profile is user with your handle)
   const [arg, setArg] = useState(() => routeFromPath().arg); // post id, handle or tag
   const postId = view === "post" ? arg : null;
   const setPostId = (id) => setArg(id);
@@ -2295,10 +2295,10 @@ export default function App() {
   const authed = auth === "authed";
   const guest = auth === "guest";
   const pageKey = view === "post" || view === "user" || view === "tag" ? `${view}:${arg}`
-    : view === "profile" || view === "topics" ? (authed ? view : "feed") : "feed";
+    : view === "topics" ? (authed ? view : "feed") : "feed";
   const pageLoading = (authed || guest) && !loaded.current.has(pageKey);
   // The blog this page shows, if any: it sets the page's palette and effect for every visitor.
-  const blogHandle = view === "user" ? arg : view === "profile" && authed ? username : null;
+  const blogHandle = view === "user" ? arg : null;
   const ownBlog = authed && blogHandle === username;
 
   useEffect(() => {
@@ -2308,6 +2308,11 @@ export default function App() {
       (b) => { if (live) setBlogs((m) => ({ ...m, [blogHandle]: b })); },
       (e) => { console.error("Couldn't load blog", e); if (live) setBlogs((m) => ({ ...m, [blogHandle]: DEFAULT_BLOG })); });
     return () => { live = false; };
+  }, [blogHandle, blogs]);
+
+  useEffect(() => {
+    const name = blogHandle && (blogs[blogHandle]?.name || `@${blogHandle}`);
+    document.title = name ? `${name} · strayblog` : "strayblog";
   }, [blogHandle, blogs]);
 
   useEffect(() => {
@@ -2381,7 +2386,7 @@ export default function App() {
   const write = () => (authed ? setComposing(true) : gate("write a post"));
   const logout = () => { signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
-  const goProfile = () => { setView("profile"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
+  const goProfile = () => { setStory(null); setArg(username); setView("user"); pushPath(`/u/${username}`); window.scrollTo(0, 0); };
   const openPost = (id) => { setPostId(String(id)); setView("post"); pushPath(`/p/${id}`); window.scrollTo(0, 0); };
   const openUser = (h) => {
     if (authed && h === username) { goProfile(); return; }
@@ -2508,7 +2513,7 @@ export default function App() {
               <button type="button" className="dp-link" onClick={write}>Write</button>
               {showTopics && <button type="button" className="dp-link" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
               {authed
-                ? <button type="button" className="dp-link" aria-current={view === "profile" ? "page" : undefined} onClick={goProfile}>Profile</button>
+                ? <button type="button" className="dp-link" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>Profile</button>
                 : <button type="button" className="dp-link" onClick={goLogin}>Sign in</button>}
             </nav>
             <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} />
@@ -2592,7 +2597,7 @@ export default function App() {
         <button type="button" onClick={write}>Write</button>
         {showTopics && <button type="button" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
         {authed
-          ? <button type="button" aria-current={view === "profile" ? "page" : undefined} onClick={goProfile}>Profile</button>
+          ? <button type="button" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>Profile</button>
           : <button type="button" onClick={goLogin}>Sign in</button>}
       </nav>
 
