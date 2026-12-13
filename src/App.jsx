@@ -5,12 +5,15 @@ import {
   Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
+import { DEV_BYPASS } from "./devAuth.jsx";
 import { startMediaJob } from "./media.js";
 import { useFlag, getFlag } from "./flags.js";
 import { supabase } from "./supabase.js";
 import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
 import { fetchPosts, createTextPost, toDbType } from "./posts.js";
+import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, blogTitle, fetchBlog, saveBlog } from "./blog.js";
+import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
 
 /*
   strayblog.
@@ -341,7 +344,20 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 
 /* profile */
 .dp-prof-h{display:flex;justify-content:space-between;align-items:flex-start;padding:var(--s5) 0 var(--s4)}
-.dp-handle-lg{font-family:var(--display);font-size:36px;font-weight:600;letter-spacing:-0.02em;line-height:1.1}
+.dp-handle-lg{font-family:var(--display);font-size:36px;font-weight:600;letter-spacing:-0.02em;line-height:1.1;overflow-wrap:anywhere}
+.dp-prof-a{display:flex;align-items:center;gap:var(--s4);flex:none}
+.dp-blog-desc{margin-top:var(--s3);color:var(--ink2);white-space:pre-line;max-width:36em;overflow-wrap:anywhere}
+.dp-blog-ed{display:grid;gap:var(--s5);padding:var(--s4) 0 var(--s5);border-top:1px solid var(--rule)}
+.dp-blog-ed label{display:grid;gap:var(--s1)}
+.dp-fl{display:flex;justify-content:space-between;font-size:13px;color:var(--ink3);margin-bottom:var(--s1)}
+.dp-blog-ed :is(input,textarea){border-bottom:1px solid var(--rule);padding:var(--s2) 0;font-size:16px}
+.dp-blog-ed textarea{resize:vertical;min-height:64px}
+.dp-blog-ed :is(input,textarea):focus{border-bottom-color:var(--ink)}
+.dp-chips{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.dp-chips button{display:inline-flex;align-items:center;gap:var(--s2);padding:var(--s1) var(--s3);border:1px solid var(--rule);border-radius:var(--r-btn);font-size:14px}
+.dp-chips button[aria-checked="true"]{border-color:var(--ink);font-weight:600}
+.dp-blog-ed .dp-gate-bar{margin-top:0}
+.dp-blog-err{color:var(--danger);font-size:14px}
 .dp-ink3{color:var(--ink3);font-size:15px;margin-top:var(--s1)}
 .dp-setting{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);padding:var(--s4) 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:15px;cursor:pointer;position:relative}
 .dp-setting input{position:absolute;opacity:0;width:1px;height:1px}
@@ -441,7 +457,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-menu button[aria-checked="true"]{font-weight:600}
 .dp-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:60;background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:500}
 @media (min-width:760px){.dp-toast{bottom:var(--s6)}}
-` + PALETTE_CSS;
+` + PALETTE_CSS + EFFECTS_CSS;
 
 // ------------------------------------------------------------------ data ----
 const FORMATS = [
@@ -1790,24 +1806,33 @@ function Topics({ subs, posts, onUnsubscribe }) {
 // --------------------------------------------------------------- profile ----
 // One profile layout for everyone. Your own adds Log out, the Friends tab and the autoplay
 // setting; someone else's adds a Follow button when you are signed in.
-function Profile({ username, own = true, badge, follow, posts, autoplay, setAutoplay, onOpen, onLogout, onWrite, friends = [], postCountOf }) {
+// The blog's settings (name, description, layout, palette, effect) come from user_blog_settings;
+// your own has a Customise panel that previews changes on the page before saving.
+function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BLOG, exists = true, entry, onPreview, onSaveBlog, autoplay, setAutoplay, onOpen, onLogout, onWrite, friends = [], postCountOf }) {
   const [tab, setTab] = useState("posts");
+  const [editing, setEditing] = useState(false);
   const nav = React.useContext(Nav);
-  if (!own && !badge && !follow && posts.length === 0 && !person(username)) {
+  if (!own && !exists && !badge && !follow && posts.length === 0 && !person(username)) {
     return <div className="dp-row"><p className="dp-main dp-empty">There's no account called @{username}.</p></div>;
   }
-  return (
+  const asFeed = blog.layout === "feed" && tab === "posts" && !editing && posts.length > 0;
+  return (<>
     <div className="dp-row">
       <div className="dp-main">
         <div className="dp-prof-h">
           <div>
-            <h1 className="dp-handle-lg">@{username}{badge ? <span className="dp-pill">{badge}</span> : null}</h1>
-            <p className="dp-ink3">{plural(posts.length, "post")}</p>
+            <h1 className="dp-handle-lg">{blog.name || `@${username}`}{badge ? <span className="dp-pill">{badge}</span> : null}</h1>
+            <p className="dp-ink3">{blog.name ? `@${username} · ` : ""}{plural(posts.length, "post")}</p>
+            {blog.description && <p className="dp-blog-desc">{blog.description}</p>}
           </div>
           {own
-            ? <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
+            ? <div className="dp-prof-a">
+                {!editing && <button type="button" className="dp-quiet" onClick={() => setEditing(true)}>Customise</button>}
+                <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
+              </div>
             : follow}
         </div>
+        {own && editing && <BlogEditor username={username} blog={blog} onPreview={onPreview} onSave={onSaveBlog} onClose={() => setEditing(false)} />}
         {own && <div className="dp-ptabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "posts"} onClick={() => setTab("posts")}>Posts</button>
           <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>Friends {friends.length}</button>
@@ -1833,7 +1858,7 @@ function Profile({ username, own = true, badge, follow, posts, autoplay, setAuto
           <input type="checkbox" role="switch" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
           <i className="dp-switch" aria-hidden="true" />
         </label>}
-        {posts.length === 0 ? (
+        {asFeed ? null : posts.length === 0 ? (
           own ? (
             <div className="dp-empty">
               <p>You haven't posted yet.</p>
@@ -1855,6 +1880,64 @@ function Profile({ username, own = true, badge, follow, posts, autoplay, setAuto
           </div>
         )}
         </>)}
+      </div>
+    </div>
+    {asFeed && groupByDay(posts).map((g) => (
+      <section className="dp-day" key={g.key}>
+        <div className="dp-daylabel"><b>{g.label.main}</b><span>{g.label.sub}</span></div>
+        <div className="dp-posts">
+          {g.posts.map((p) => <PostEntry key={p.id} {...entry(p)} />)}
+        </div>
+      </section>
+    ))}
+  </>);
+}
+
+const LAYOUTS = [{ id: "grid", name: "Grid" }, { id: "feed", name: "Feed" }];
+
+function Chips({ label, options, value, onChange, render = (o) => o.name }) {
+  return (
+    <div>
+      <p className="dp-fl" id={`blog-${label}`}>{label}</p>
+      <div className="dp-chips" role="radiogroup" aria-labelledby={`blog-${label}`}>
+        {options.map((o) => (
+          <button key={o.id} type="button" role="radio" aria-checked={o.id === value} onClick={() => onChange(o.id)}>{render(o)}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function BlogEditor({ username, blog, onPreview, onSave, onClose }) {
+  const [d, setD] = useState(() => ({ name: blog.name || "", description: blog.description || "", layout: blog.layout, palette: blog.palette, effect: blog.effect }));
+  const [err, setErr] = useState(null);
+  const [saving, run] = useBusy();
+  const set = (patch) => { setErr(null); setD((x) => ({ ...x, ...patch })); };
+  useEffect(() => { onPreview({ ...d, name: d.name.trim() || null, description: d.description.trim() || null }); }, [d]);
+  useEffect(() => () => onPreview(null), []);
+  const save = () => run(async () => {
+    try { await onSave(d); onClose(); }
+    catch (e) { console.error("Couldn't save blog", e); setErr(errorText(e, "save your blog")); }
+  }, 0, 0);
+  return (
+    <div className="dp-blog-ed">
+      <label>
+        <span className="dp-fl">Blog name<span>{d.name.length}/{NAME_MAX}</span></span>
+        <input value={d.name} maxLength={NAME_MAX} placeholder={blogTitle({}, username)} onChange={(e) => set({ name: e.target.value })} />
+      </label>
+      <label>
+        <span className="dp-fl">Description<span>{d.description.length}/{DESCRIPTION_MAX}</span></span>
+        <textarea value={d.description} maxLength={DESCRIPTION_MAX} rows={3} placeholder="What's this blog about?" onChange={(e) => set({ description: e.target.value })} />
+      </label>
+      <Chips label="Layout" options={LAYOUTS} value={d.layout} onChange={(layout) => set({ layout })} />
+      <Chips label="Colour" options={PALETTES} value={d.palette} onChange={(palette) => set({ palette })}
+        render={(p) => <><span className="dp-sw" aria-hidden="true"><i style={{ background: p.bg }} /><i style={{ background: p.ink }} /><i style={{ background: p.accent }} /></span>{p.name}</>} />
+      <Chips label="Effect" options={EFFECTS} value={d.effect} onChange={(effect) => set({ effect })}
+        render={(fx) => <><span aria-hidden="true">{fx.icon}</span>{fx.name}</>} />
+      {err && <p className="dp-blog-err" role="alert">{err}</p>}
+      <div className="dp-gate-bar">
+        <button type="button" className="dp-btn-s" onClick={onClose}>Cancel</button>
+        <button type="button" className="dp-btn-s" data-primary aria-busy={saving} onClick={save}><Busy busy={saving}>Save</Busy></button>
       </div>
     </div>
   );
@@ -2008,8 +2091,8 @@ function GateDialog({ action, onSignIn, onClose }) {
   );
 }
 
-function Shell({ theme, look, children }) {
-  return <div className="dp" data-theme={theme} data-palette={look.palette} data-look={look.look}><style>{CSS}</style>{children}</div>;
+function Shell({ theme, look, palette, effect = "none", children }) {
+  return <div className="dp" data-theme={theme} data-palette={palette || look.palette} data-look={look.look}><style>{CSS}</style><BlogEffect id={effect} />{children}</div>;
 }
 function ThemeButton({ theme, setTheme, className = "" }) {
   return (
@@ -2201,12 +2284,27 @@ export default function App() {
   const [composing, setComposing] = useState(false);
   const [toast, setToast] = useState(null);
   const [quota, setQuota] = useState(null);
+  // Blog settings by handle (null: no account), and your unsaved changes while customising.
+  const [blogs, setBlogs] = useState({});
+  const [blogDraft, setBlogDraft] = useState(null);
 
   const authed = auth === "authed";
   const guest = auth === "guest";
   const pageKey = view === "post" || view === "user" || view === "tag" ? `${view}:${arg}`
     : view === "profile" || view === "topics" ? (authed ? view : "feed") : "feed";
   const pageLoading = (authed || guest) && !loaded.current.has(pageKey);
+  // The blog this page shows, if any: it sets the page's palette and effect for every visitor.
+  const blogHandle = view === "user" ? arg : view === "profile" && authed ? username : null;
+  const ownBlog = authed && blogHandle === username;
+
+  useEffect(() => {
+    if (!blogHandle || blogHandle in blogs) return;
+    let live = true;
+    (supabase ? fetchBlog(blogHandle) : Promise.resolve(DEFAULT_BLOG)).then(
+      (b) => { if (live) setBlogs((m) => ({ ...m, [blogHandle]: b })); },
+      (e) => { console.error("Couldn't load blog", e); if (live) setBlogs((m) => ({ ...m, [blogHandle]: DEFAULT_BLOG })); });
+    return () => { live = false; };
+  }, [blogHandle, blogs]);
 
   useEffect(() => {
     if (!pageLoading) return;
@@ -2382,10 +2480,18 @@ export default function App() {
 
   const theirs = view === "user" ? live.filter((p) => handleOf(p) === arg) : [];
   const nav = { openUser, openTag };
+  const blog = (ownBlog && blogDraft) || (blogHandle && blogs[blogHandle]) || DEFAULT_BLOG;
+  const onBlog = Boolean(blogHandle) && !pageLoading;
+  const saveOwnBlog = async (d) => {
+    // Pretend sign-in has no real session, so the database would refuse the write: keep it in memory.
+    const stored = supabase && !DEV_BYPASS ? await saveBlog(uid, d) : { ...d, name: d.name.trim() || null, description: d.description.trim() || null };
+    setBlogs((m) => ({ ...m, [username]: stored }));
+    setToast("Blog saved");
+  };
 
   return (
     <Nav.Provider value={nav}>
-    <Shell theme={theme} look={look}>
+    <Shell theme={theme} look={look} palette={onBlog ? blog.palette : undefined} effect={onBlog ? blog.effect : "none"}>
       <header className="dp-top">
         <div className="dp-top-in">
           <button type="button" className="dp-wordmark" onClick={goFeed}>strayblog</button>
@@ -2424,7 +2530,7 @@ export default function App() {
             </div>
           </div>
         ) : view === "user" && !(authed && arg === username) ? (
-          <Profile own={false} username={arg} posts={theirs}
+          <Profile own={false} username={arg} posts={theirs} blog={blog} exists={blogs[arg] !== null} entry={entry}
             badge={authed && following.has(arg) && person(arg)?.followsYou ? "Friends" : authed && person(arg)?.followsYou ? "Follows you" : null}
             follow={authed && person(arg) ? (
               <button type="button" className="dp-follow" aria-pressed={following.has(arg)} onClick={() => toggleFollow(arg)}>
@@ -2466,7 +2572,8 @@ export default function App() {
             )}
           </>
         ) : (
-          <Profile username={username} posts={own} autoplay={autoplay} setAutoplay={setAutoplay}
+          <Profile username={username} posts={own} blog={blog} entry={entry} onPreview={setBlogDraft} onSaveBlog={saveOwnBlog}
+            autoplay={autoplay} setAutoplay={setAutoplay}
             onOpen={(i) => { setStoryPosts(own); setStory(i); }} onLogout={logout} onWrite={write}
             friends={friends}
             postCountOf={(h) => live.filter((p) => handleOf(p) === h).length} />
