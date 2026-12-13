@@ -185,8 +185,7 @@ button[aria-busy="true"] > .dp-spin{position:absolute;inset:0;margin:auto}
 .dp-tag:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-prose a.dp-tag{text-decoration:none}
 .dp-prose a.dp-tag:hover{text-decoration:underline}
-.dp-tags{display:flex;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s3)}
-.dp-tags .dp-tag{font-size:14px;padding:3px 10px;border-radius:999px;background:var(--soft)}
+.dp-prose + .dp-caption{margin-top:0}
 button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-follow{height:38px;padding:0 var(--s4);border-radius:var(--r-btn);background:var(--ink);color:var(--bg);font-size:15px;font-weight:600;white-space:nowrap;border:1px solid var(--ink)}
 .dp-follow[aria-pressed="true"]{background:transparent;color:var(--ink);border-color:var(--rule)}
@@ -214,6 +213,12 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-c-gone{font-size:15px;font-style:italic;color:var(--ink3)}
 .dp-replies{margin-top:var(--s2);padding-left:var(--s4);border-left:1px solid var(--rule);display:grid;gap:var(--s4)}
 .dp-act-del{margin-left:auto}
+.dp-act-del:hover{color:var(--danger)}
+.dp-confirm{margin-top:var(--s2);padding:var(--s3) var(--s4);border:1px solid var(--rule);border-radius:var(--r-md);font-size:14px;color:var(--ink2)}
+.dp-confirm p{margin:0}
+.dp-confirm-btns{display:flex;justify-content:flex-end;gap:var(--s2);margin-top:var(--s3)}
+.dp-btn-s[data-danger-solid]{background:var(--danger);color:var(--bg)}
+.dp-btn-s[data-danger-solid]:hover{background:var(--danger);opacity:.9}
 .dp-quota{margin-left:auto;margin-right:var(--s3);font-size:13px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .dp-quota[data-out="true"]{color:var(--danger)}
 .dp-c-confirm{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);margin-top:var(--s2);font-size:14px;color:var(--ink2)}
@@ -356,6 +361,10 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-seg{display:flex;gap:var(--s1);padding:var(--s3) var(--s4) 0}
 .dp-seg i{flex:1;height:2px;border-radius:1px;background:var(--rule)}
 .dp-seg i[data-on="true"]{background:var(--ink)}
+.dp-seg i{position:relative;overflow:hidden}
+.dp-seg b{position:absolute;inset:0;background:var(--ink);transform-origin:left;transform:scaleX(var(--to,1))}
+.dp-seg b[data-anim="true"]{animation:dp-seg-fill linear forwards}
+@keyframes dp-seg-fill{from{transform:scaleX(var(--from,0))}to{transform:scaleX(var(--to,1))}}
 .dp-story-h{display:flex;align-items:center;gap:var(--s2);padding:var(--s2) var(--s2) var(--s2) var(--s3)}
 .dp-story-h .dp-meta{flex:1;min-width:0;padding-left:var(--s1)}
 .dp-story-h .dp-quiet{padding:var(--s2) var(--s3);font-size:14px}
@@ -373,7 +382,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-story[data-kind="media"]{background:#000;color:#fff}
 .dp-story[data-kind="media"] .dp-shead{position:absolute;top:0;left:0;right:0;z-index:10;padding-top:env(safe-area-inset-top,0px);padding-bottom:var(--s5);background:linear-gradient(rgba(0,0,0,.6),transparent)}
 .dp-story[data-kind="media"] .dp-seg i{background:rgba(255,255,255,.35)}
-.dp-story[data-kind="media"] .dp-seg i[data-on="true"]{background:#fff}
+.dp-story[data-kind="media"] .dp-seg :is(i[data-on="true"],b){background:#fff}
 .dp-story[data-kind="media"] :is(.dp-icon,.dp-quiet,.dp-handle){color:#fff}
 .dp-story[data-kind="media"] .dp-time{color:rgba(255,255,255,.75)}
 .dp-story[data-kind="media"] .dp-icon:hover{background:rgba(255,255,255,.16)}
@@ -670,6 +679,8 @@ function hashtags(text) {
 }
 const textTags = (p) => [...new Set([...hashtags(p.title), ...hashtags(p.body), ...hashtags(p.caption)])];
 const postTags = (p) => [...new Set([...(p.tags || []), ...textTags(p)])].slice(0, 10);
+// Tags not already written in the post's text, shown as the caption's last line.
+const extraTags = (p) => { const inText = textTags(p); return postTags(p).filter((t) => !inText.includes(t)); };
 const cleanTag = (raw) => { const t = normTag(raw.trim().replace(/^#+/, "").trim()); return validTag(t) ? t : null; };
 const tagPath = (t) => `/t/${encodeURIComponent(t)}`;
 
@@ -830,7 +841,8 @@ function Markdown({ source }) {
 }
 
 // ----------------------------------------------------------------- media ----
-function VideoPlayer({ item, viewer = false, run = false, sound = false, onOpen }) {
+// play (viewer only): { advance, onPlaying(bool), onFrac(0..1), onDone() } for the story viewer's auto-advance.
+function VideoPlayer({ item, viewer = false, run = false, sound = false, onOpen, play }) {
   const ref = useRef(null);
   const [playing, setPlaying] = useState(false);
   const [dur, setDur] = useState(null);
@@ -856,11 +868,13 @@ function VideoPlayer({ item, viewer = false, run = false, sound = false, onOpen 
         poster={item.poster}
         preload="metadata"
         playsInline
-        loop={viewer}
+        loop={viewer && !play?.advance}
         controls={!viewer && playing}
         onLoadedMetadata={(e) => setDur(e.currentTarget.duration)}
-        onPlay={() => setPlaying(true)}
-        onPause={() => setPlaying(false)}
+        onPlay={() => { setPlaying(true); play?.onPlaying?.(true); }}
+        onPause={() => { setPlaying(false); play?.onPlaying?.(false); }}
+        onTimeUpdate={(e) => { const v = e.currentTarget; if (v.duration) play?.onFrac?.(v.currentTime / v.duration); }}
+        onEnded={() => play?.onDone?.()}
         onClick={viewer ? toggle : undefined}
       />
       {!playing && (
@@ -886,29 +900,34 @@ function MediaItem(props) {
   );
 }
 
-function Carousel({ items, viewer, autoplay, sound, onOpen }) {
+function Carousel({ items, viewer, autoplay, sound, onOpen, at, onChange, play }) {
   const ref = useRef(null);
   const [i, setI] = useState(0);
+  useEffect(() => { onChange && onChange(i); }, [i]);
+  useEffect(() => { if (at != null && at !== i) go(at); }, [at]);
+  const target = useRef(null); // slide a programmatic scroll is heading to; scroll events in between are ignored
   const onScroll = (e) => {
     const el = e.currentTarget;
     if (!el.clientWidth) return;
     const n = Math.round(el.scrollLeft / el.clientWidth);
+    if (target.current !== null) { if (Math.abs(el.scrollLeft - target.current * el.clientWidth) < 2) target.current = null; return; }
     if (n !== i) setI(n);
   };
   const go = (n) => {
     const el = ref.current;
     if (!el) return;
+    if (Math.abs(el.scrollLeft - n * el.clientWidth) >= 2) target.current = n;
     el.scrollTo({ left: n * el.clientWidth, behavior: "smooth" });
     setI(n);
   };
   return (
     <div className="dp-car">
       <div className="dp-car-box">
-        <div className="dp-track" ref={ref} onScroll={onScroll}>
+        <div className="dp-track" ref={ref} onScroll={onScroll} onPointerDown={() => { target.current = null; }} onTouchStart={() => { target.current = null; }}>
           {items.map((it, k) => (
             <div className="dp-slide" key={k}>
               <MediaItem item={it} viewer={viewer} run={!!(viewer && autoplay && k === i)} sound={sound}
-                onOpen={onOpen ? () => onOpen(k) : undefined} />
+                onOpen={onOpen ? () => onOpen(k) : undefined} play={k === i ? play : undefined} />
             </div>
           ))}
         </div>
@@ -1063,14 +1082,14 @@ function Lightbox({ items, start, onClose }) {
   );
 }
 
-function MediaView({ items, viewer = false, autoplay = false, sound = false }) {
+function MediaView({ items, viewer = false, autoplay = false, sound = false, at, onChange, play }) {
   const [lb, setLb] = useState(null);
   const onOpen = viewer ? undefined : (k) => setLb(typeof k === "number" ? k : 0);
   return (
     <>
       {items.length === 1
-        ? <MediaItem item={items[0]} viewer={viewer} run={viewer && autoplay} sound={sound} onOpen={onOpen} />
-        : <Carousel items={items} viewer={viewer} autoplay={autoplay} sound={sound} onOpen={onOpen} />}
+        ? <MediaItem item={items[0]} viewer={viewer} run={viewer && autoplay} sound={sound} onOpen={onOpen} play={play} />
+        : <Carousel items={items} viewer={viewer} autoplay={autoplay} sound={sound} onOpen={onOpen} at={at} onChange={onChange} play={play} />}
       {lb !== null && <Lightbox items={items} start={lb} onClose={() => setLb(null)} />}
     </>
   );
@@ -1111,11 +1130,17 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
       </div>
       {post.title && <h3 className="dp-title">{post.title}</h3>}
       {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
-      {post.format !== "text" && post.caption ? <p className="dp-caption">{linkTags(post.caption, `cap${post.id}`)}</p> : null}
       {(() => {
-        const inText = textTags(post);
-        const extra = postTags(post).filter((t) => !inText.includes(t));
-        return extra.length ? <div className="dp-tags">{extra.map((t) => <TagLink key={t} tag={t} />)}</div> : null;
+        const caption = post.format !== "text" && post.caption;
+        const extra = extraTags(post);
+        if (!caption && !extra.length) return null;
+        return (
+          <p className="dp-caption">
+            {caption && linkTags(caption, `cap${post.id}`)}
+            {caption && extra.length > 0 && <br />}
+            {extra.map((t, i) => <React.Fragment key={t}>{i > 0 && " "}<TagLink tag={t} /></React.Fragment>)}
+          </p>
+        );
       })()}
       {!pending && <div className="dp-actions">
         <button type="button" className="dp-act" aria-pressed={liked} aria-label="Like"
@@ -1131,16 +1156,18 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
           <span className="dp-ico"><Bookmark size={18} fill={saved ? "currentColor" : "none"} /></span>
         </button>
         <button type="button" className="dp-act" aria-label="Share" onClick={() => onShare(post)}><Share2 size={18} /></button>
-        {post.mine && canAct && onDelete && <button type="button" className="dp-c-act dp-act-del" onClick={() => setConfirming(true)}>Delete</button>}
+        {post.mine && canAct && onDelete && <button type="button" className="dp-act dp-act-del" aria-expanded={confirming} onClick={() => setConfirming(true)}>Delete</button>}
       </div>}
       {confirming && (
-        <div className="dp-c-confirm" role="alert">
-          Delete this post? This can't be undone.
-          <button type="button" className="dp-btn-s" data-danger aria-busy={deleting}
-            onClick={() => runDelete(async () => { if (await onDelete(post)) setConfirming(false); }, 300, 550)}>
-            <Busy busy={deleting}>Delete</Busy>
-          </button>
-          <button type="button" className="dp-btn-s" onClick={() => setConfirming(false)}>Cancel</button>
+        <div className="dp-confirm" role="alert">
+          <p>Delete this post? This can't be undone.</p>
+          <div className="dp-confirm-btns">
+            <button type="button" className="dp-btn-s" onClick={() => setConfirming(false)}>Cancel</button>
+            <button type="button" className="dp-btn-s" data-danger-solid aria-busy={deleting}
+              onClick={() => runDelete(async () => { if (await onDelete(post)) setConfirming(false); }, 300, 550)}>
+              <Busy busy={deleting}>Delete</Busy>
+            </button>
+          </div>
         </div>
       )}
     </article>
@@ -1850,14 +1877,42 @@ function TapZone({ side, style, onTap }) {
   );
 }
 
+// Autoplay timing: text by reading time, photos a fixed time, videos until they end
+// (or a fixed time if they aren't playing, e.g. the browser blocked autoplay).
+const READ_WPM = 230;
+const TEXT_MS = { min: 3000, max: 15000 };
+const IMAGE_MS = 8000;
+const VIDEO_IDLE_MS = 8000;
+const readMs = (post) => {
+  const words = `${post.title || ""} ${post.body || ""}`.split(/\s+/).filter(Boolean).length;
+  return Math.min(TEXT_MS.max, Math.max(TEXT_MS.min, (words / READ_WPM) * 60000));
+};
+
 function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setAutoplay, sound, setSound }) {
   const post = posts[index];
   const carousel = post.format === "carousel" && post.items.length > 1;
   const isText = post.format === "text";
+  const [slide, setSlide] = useState(0);
+  const [videoPlaying, setVideoPlaying] = useState(false);
+  const [frac, setFrac] = useState(0);
+  const item = isText ? null : post.items[carousel ? slide : 0];
+  const count = carousel ? post.items.length : 1;
+  useEffect(() => { setSlide(0); }, [index]);
+  useEffect(() => { setVideoPlaying(false); setFrac(0); }, [index, slide]);
   const hint = carousel ? "Swipe for more. Tap the top or bottom edge to change post." : "Tap the left or right side to move between posts.";
   const newer = () => setIndex((i) => Math.max(i - 1, 0));
   // Moving past the last post closes the viewer.
   const older = () => (index >= posts.length - 1 ? onClose() : setIndex(index + 1));
+  const advance = () => (carousel && slide < post.items.length - 1 ? setSlide(slide + 1) : older());
+
+  // How long the current post or slide stays up, or null while a video plays to its end.
+  const ms = !autoplay ? null : isText ? readMs(post) : item?.type === "video" ? (videoPlaying ? null : VIDEO_IDLE_MS) : IMAGE_MS;
+  useEffect(() => {
+    if (ms == null) return;
+    const t = setTimeout(advance, ms);
+    return () => clearTimeout(t);
+  }, [ms, index, slide]);
+  const play = { advance: autoplay, onPlaying: setVideoPlaying, onFrac: setFrac, onDone: () => autoplay && advance() };
 
   useEffect(() => {
     const onKey = (e) => {
@@ -1875,7 +1930,13 @@ function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setA
   return (
     <div className="dp-story" data-kind={isText ? "text" : "media"} role="dialog" aria-modal="true" aria-label={`Posts by @${username}`}>
       <div className="dp-shead">
-      <div className="dp-seg">{posts.map((_, i) => <i key={i} data-on={i <= index} />)}</div>
+      <div className="dp-seg">{posts.map((_, i) => (
+        <i key={i} data-on={i < index || (i === index && !autoplay)}>
+          {i === index && autoplay && (ms != null
+            ? <b key={`${index}-${slide}-${ms}`} data-anim="true" style={{ "--from": slide / count, "--to": (slide + 1) / count, animationDuration: `${ms}ms` }} />
+            : <b style={{ "--to": (slide + Math.min(1, frac)) / count }} />)}
+        </i>
+      ))}</div>
       <div className="dp-story-h">
         <button type="button" className="dp-icon" aria-label="Close" onClick={onClose}><X size={20} /></button>
         <div className="dp-meta">
@@ -1897,13 +1958,19 @@ function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setA
               <Markdown source={post.body} />
             </>
           ) : (
-            <div className="dp-mv"><MediaView items={post.items} viewer autoplay={autoplay} sound={sound} /></div>
+            <div className="dp-mv"><MediaView items={post.items} viewer autoplay={autoplay} sound={sound} at={slide} onChange={setSlide} play={play} /></div>
           )}
         </div>
         {!isText && (
           <div className="dp-over">
             {post.title && <h3 className="dp-title">{post.title}</h3>}
-            {post.caption && <p className="dp-caption">{post.caption}</p>}
+            {(post.caption || extraTags(post).length > 0) && (
+              <p className="dp-caption">
+                {post.caption}
+                {post.caption && extraTags(post).length > 0 && <br />}
+                {extraTags(post).map((t) => `#${t}`).join(" ")}
+              </p>
+            )}
             <p className="dp-hint">{hint}</p>
           </div>
         )}
