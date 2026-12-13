@@ -12,7 +12,7 @@ import { supabase } from "./supabase.js";
 import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
 import { fetchPosts, createTextPost, toDbType } from "./posts.js";
-import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, blogTitle, fetchBlog, saveBlog } from "./blog.js";
+import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, fetchBlog, saveBlog } from "./blog.js";
 import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
 
 /*
@@ -70,7 +70,7 @@ const CSS = `
 .dp-top-in,.dp-wrap{max-width:792px;margin:0 auto;padding:0 var(--s4)}
 @media (min-width:760px){.dp-top-in,.dp-wrap{padding:0 var(--s5)}}
 .dp-top-in{height:56px;display:flex;align-items:center;justify-content:space-between}
-.dp-wordmark{font-family:var(--display);font-size:24px;font-weight:600;letter-spacing:-0.015em}
+.dp-wordmark{font-family:var(--display);font-size:24px;font-weight:600;letter-spacing:-0.015em;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:var(--s4)}
 .dp-right{display:flex;align-items:center;gap:var(--s5)}
 .dp-nav{display:none;align-items:center;gap:var(--s5)}
 .dp-link{font-size:15px;color:var(--ink3)}
@@ -1815,7 +1815,7 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
   if (!own && !exists && !badge && !follow && posts.length === 0 && !person(username)) {
     return <div className="dp-row"><p className="dp-main dp-empty">There's no account called @{username}.</p></div>;
   }
-  const asFeed = blog.layout === "feed" && tab === "posts" && !editing && posts.length > 0;
+  const asFeed = blog.layout === "feed" && tab === "posts" && posts.length > 0;
   return (<>
     <div className="dp-row">
       <div className="dp-main">
@@ -1923,7 +1923,7 @@ function BlogEditor({ username, blog, onPreview, onSave, onClose }) {
     <div className="dp-blog-ed">
       <label>
         <span className="dp-fl">Blog name<span>{d.name.length}/{NAME_MAX}</span></span>
-        <input value={d.name} maxLength={NAME_MAX} placeholder={blogTitle({}, username)} onChange={(e) => set({ name: e.target.value })} />
+        <input value={d.name} maxLength={NAME_MAX} placeholder={`@${username}`} onChange={(e) => set({ name: e.target.value })} />
       </label>
       <label>
         <span className="dp-fl">Description<span>{d.description.length}/{DESCRIPTION_MAX}</span></span>
@@ -2494,7 +2494,10 @@ export default function App() {
     <Shell theme={theme} look={look} palette={onBlog ? blog.palette : undefined} effect={onBlog ? blog.effect : "none"}>
       <header className="dp-top">
         <div className="dp-top-in">
-          <button type="button" className="dp-wordmark" onClick={goFeed}>strayblog</button>
+          {/* On a blog page the wordmark is the blog's name and goes to the top of that blog; Feed is in the nav. */}
+          {onBlog
+            ? <button type="button" className="dp-wordmark" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}>{blog.name || `@${blogHandle}`}</button>
+            : <button type="button" className="dp-wordmark" onClick={goFeed}>strayblog</button>}
           <div className="dp-right">
             <nav className="dp-nav" aria-label="Main">
               <button type="button" className="dp-link" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
