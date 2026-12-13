@@ -14,7 +14,9 @@ const SQUEEZE = 0.9; // a video just over the limit may drop to 90% of its usual
 const FIT_TARGET = 0.95; // aim under the limit, for container overhead and encoder overshoot
 const POOL_SIZE = { video: 2, image: 3 }; // jobs optimizing at once, per kind
 
-export class MediaError extends Error {}
+export class MediaError extends Error {
+  constructor(message, brief = message) { super(message); this.brief = brief; }
+}
 
 function fit(w, h, edge) {
   const s = Math.min(1, edge / Math.max(w, h));
@@ -273,7 +275,7 @@ function acquire(kind, signal) {
 export function startMediaJob(file, { mute = false } = {}) {
   const ctrl = new AbortController();
   const listeners = new Set();
-  let state = { status: "queued", progress: 0, result: null, error: null };
+  let state = { status: "queued", progress: 0, result: null, error: null, errorDetail: null };
   const set = (patch) => { state = { ...state, ...patch }; listeners.forEach((l) => l()); };
 
   const video = file.type.startsWith("video/");
@@ -281,7 +283,7 @@ export function startMediaJob(file, { mute = false } = {}) {
     const guess = await estimate(file, mute);
     if (ctrl.signal.aborted) throw aborted();
     const early = guess && limitError(guess, { estimate: true });
-    if (early) throw new MediaError(early);
+    if (early) throw new MediaError(early.message, early.brief);
     const release = await acquire(video ? "video" : "image", ctrl.signal);
     let result;
     try {
@@ -292,7 +294,7 @@ export function startMediaJob(file, { mute = false } = {}) {
     }
     if (ctrl.signal.aborted) throw aborted();
     const tooBig = limitError(result);
-    if (tooBig) throw new MediaError(tooBig);
+    if (tooBig) throw new MediaError(tooBig.message, tooBig.brief);
     return result;
   };
   const promise = run().then(
@@ -300,7 +302,9 @@ export function startMediaJob(file, { mute = false } = {}) {
     (e) => {
       set(ctrl.signal.aborted
         ? { status: "cancelled" }
-        : { status: "error", error: e instanceof MediaError ? e.message : "This file couldn't be processed." });
+        : e instanceof MediaError
+          ? { status: "error", error: e.brief, errorDetail: e.message }
+          : { status: "error", error: "This file couldn't be processed.", errorDetail: e?.message || null });
       throw e;
     },
   );

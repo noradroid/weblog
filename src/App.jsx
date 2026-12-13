@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
 import { startMediaJob } from "./media.js";
-import { useFlag } from "./flags.js";
+import { useFlag, getFlag } from "./flags.js";
 import { supabase } from "./supabase.js";
 import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
@@ -653,6 +653,9 @@ const cleanTag = (raw) => { const t = normTag(raw.trim().replace(/^#+/, "").trim
 const tagPath = (t) => `/t/${encodeURIComponent(t)}`;
 
 // Who is who in the mock. Counts exclude you; followsYou decides whether a follow becomes a friendship.
+// Demo people, posts and comments show only with the show_seed_content flag.
+const person = (h) => (getFlag("show_seed_content") ? PEOPLE[h] : undefined);
+const SEED_IDS = new Set();
 const PEOPLE = {
   nightwire: { followers: 1840, following: 212, followsYou: true },
   hanbit: { followers: 932, following: 301, followsYou: true },
@@ -664,13 +667,29 @@ const PEOPLE = {
 };
 const fmtSize = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} KB`);
 
+// A failed publish/delete/load as the user sees it: plain wording, or the raw error with code and status in dev_mode.
+const INVALID_CODES = ["invalid", "bad_request", "22023", "23514", "22P02", "22003"];
+function errorText(e, action) {
+  const raw = e?.message || String(e);
+  if (getFlag("dev_mode")) {
+    const tag = [e?.code, e?.status].filter(Boolean).join(" / ");
+    return `Couldn't ${action}: ${raw}${tag ? ` [${tag}]` : ""}`;
+  }
+  if (/daily upload limit/i.test(raw)) return "You've reached today's upload limit.";
+  if (/daily post limit/i.test(raw)) return "You've reached today's post limit.";
+  if (e?.status === 401 || e?.code === "no_session" || e?.code === "PGRST301") return "Your session expired. Sign in again.";
+  if (action === "publish" && (INVALID_CODES.includes(String(e?.code)) || e?.status === 400)) return "Invalid post format. Please update your post and try again.";
+  if (action === "load posts") return "Couldn't load posts. Refresh to try again.";
+  return `Couldn't ${action}. Try again.`;
+}
+
 // Without dev_mode, optimizing reads as uploading and the size savings are hidden.
 function jobLabel(job, type, dev) {
   const st = job.getState();
   const verb = dev ? "Optimizing" : "Uploading";
   if (st.status === "queued") return dev ? "Waiting to optimize" : "Waiting to upload";
   if (st.status === "processing") return type === "video" ? `${verb}… ${Math.round(st.progress * 100)}%` : `${verb}…`;
-  if (st.status === "error") return st.error;
+  if (st.status === "error") return (dev && st.errorDetail) || st.error;
   if (st.status === "done" && st.result && !dev) return st.result.muted ? "No sound" : "";
   if (st.status === "done" && st.result) {
     const r = st.result;
@@ -1503,7 +1522,7 @@ function Topics({ subs, posts, onUnsubscribe }) {
 function Profile({ username, own = true, badge, follow, posts, autoplay, setAutoplay, onOpen, onLogout, onWrite, friends = [], postCountOf }) {
   const [tab, setTab] = useState("posts");
   const nav = React.useContext(Nav);
-  if (!own && !badge && !follow && posts.length === 0 && !PEOPLE[username]) {
+  if (!own && !badge && !follow && posts.length === 0 && !person(username)) {
     return <div className="dp-row"><p className="dp-main dp-empty">There's no account called @{username}.</p></div>;
   }
   return (
@@ -1843,7 +1862,15 @@ export default function App() {
   const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
   const [username, setUsername] = useState(null);
   const [suggestion, setSuggestion] = useState("");
-  const [posts, setPosts] = useState(SEED);
+  const [posts, setPosts] = useState([]);
+  const showSeed = useFlag("show_seed_content");
+  useEffect(() => {
+    if (!SEED_IDS.size) SEED.forEach((p) => SEED_IDS.add(p.id));
+    setPosts((ps) => {
+      const rest = ps.filter((p) => !(SEED_IDS.has(p.id) && !p.remote));
+      return showSeed ? [...rest, ...SEED].sort((a, b) => b.createdAt - a.createdAt) : rest;
+    });
+  }, [showSeed]);
   const [view, setView] = useState(() => routeFromPath().view); // feed | profile | post | user | tag | topics
   const [arg, setArg] = useState(() => routeFromPath().arg); // post id, handle or tag
   const postId = view === "post" ? arg : null;
@@ -1906,7 +1933,7 @@ export default function App() {
       if (!live) return;
       const ids = new Set(remote.map((p) => p.id));
       setPosts((ps) => [...remote, ...ps.filter((p) => !p.remote && !ids.has(p.id))].sort((a, b) => b.createdAt - a.createdAt));
-    }, (e) => console.error("Couldn't load posts", e));
+    }, (e) => { console.error("Couldn't load posts", e); setToast(errorText(e, "load posts")); });
     return () => { live = false; };
   }, [uid]);
 
@@ -1914,7 +1941,7 @@ export default function App() {
   useEffect(() => {
     if (!composing || !supabase || !uid) return;
     let live = true;
-    fetchQuota().then((q) => { if (live) setQuota(q); }, (e) => console.error("Couldn't load post limit", e));
+    fetchQuota().then((q) => { if (live) setQuota(q); }, (e) => { console.error("Couldn't load post limit", e); if (getFlag("dev_mode")) setToast(errorText(e, "load post limit")); });
     return () => { live = false; };
   }, [composing, uid]);
 
@@ -1954,7 +1981,7 @@ export default function App() {
     const was = following.has(h);
     logAction(was ? "user.unfollow" : "user.follow", { handle: h });
     setFollowing((prev) => { const n = new Set(prev); was ? n.delete(h) : n.add(h); return n; });
-    setToast(was ? `Unfollowed @${h}` : PEOPLE[h]?.followsYou ? `You and @${h} are now friends` : `Following @${h}`);
+    setToast(was ? `Unfollowed @${h}` : person(h)?.followsYou ? `You and @${h} are now friends` : `Following @${h}`);
   };
   const toggleSub = (t) => {
     if (!authed) { gate("subscribe to tags"); return; }
@@ -1985,7 +2012,7 @@ export default function App() {
   const removePost = async (post) => {
     if (supabase && (post.remote || typeof post.id === "string")) {
       try { await deletePost(post.id); }
-      catch (e) { console.error("Delete failed", e); setToast(`Couldn't delete: ${e.message}`); return false; }
+      catch (e) { console.error("Delete failed", e); setToast(errorText(e, "delete this post")); return false; }
     }
     logAction("post.delete", { post_id: post.id, format: post.format });
     setPosts((ps) => ps.filter((x) => x.id !== post.id));
@@ -2005,7 +2032,7 @@ export default function App() {
     const t0 = performance.now();
     let results;
     try { results = await Promise.all(jobs.map((j) => j.promise)); }
-    catch (e) { drop(`Couldn't optimize a file: ${e.message}`); return; }
+    catch (e) { drop(dev ? `Couldn't optimize a file: ${e.message}` : `Couldn't upload: ${e.brief || "a file couldn't be processed."}`); return; }
     const t1 = performance.now();
     let id = p.id;
     if (supabase) {
@@ -2015,7 +2042,7 @@ export default function App() {
           type: toDbType(p.format), title: p.title, caption: p.caption || null, tags: p.tags, items: results,
           onProgress: ({ done, total }) => { if (total > 1) setToast(`Uploading ${done} of ${total}`); },
         }));
-      } catch (e) { console.error("Upload failed", e); logAction("post.create_failed", { format: p.format, code: e.code, error: e.message }); drop(`Couldn't publish: ${e.message}`); return; }
+      } catch (e) { console.error("Upload failed", e); logAction("post.create_failed", { format: p.format, code: e.code, error: e.message }); drop(errorText(e, "publish")); return; }
     }
     const t2 = performance.now();
     const bytes = results.reduce((n, r) => n + r.size + (r.preview?.size || 0), 0);
@@ -2027,7 +2054,9 @@ export default function App() {
     });
     logAction("post.create", { post_id: id, format: p.format, files: results.length, bytes, ms: Math.round(t2 - t0) });
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, id, items: done, status: "posted" } : x)));
-    setToast("Published");
+    setToast(dev
+      ? `Published · ${(bytes / 1e6).toFixed(1)} MB · optimize ${((t1 - t0) / 1000).toFixed(1)}s, upload ${((t2 - t1) / 1000).toFixed(1)}s`
+      : "Published");
   };
   const current = view === "post" ? posts.find((p) => String(p.id) === postId && p.status !== "pending_upload") || null : null;
 
@@ -2037,7 +2066,7 @@ export default function App() {
   const handleOf = (p) => (p.mine && username ? username : p.handle);
   const entry = (p) => ({ post: p, username, canAct: authed, onGate: gate, commentCount: countOf(p.id), onOpen: openPost,
     onShare: share, saved: saved.has(p.id), onSave: toggleSave, onDelete: removePost });
-  const friends = [...following].filter((h) => PEOPLE[h]?.followsYou).sort();
+  const friends = [...following].filter((h) => person(h)?.followsYou).sort();
   const showTopics = authed && subs.size > 0;
 
   const theirs = view === "user" ? live.filter((p) => handleOf(p) === arg) : [];
@@ -2085,10 +2114,10 @@ export default function App() {
           </div>
         ) : view === "user" && !(authed && arg === username) ? (
           <Profile own={false} username={arg} posts={theirs}
-            badge={authed && following.has(arg) && PEOPLE[arg]?.followsYou ? "Friends" : authed && PEOPLE[arg]?.followsYou ? "Follows you" : null}
-            follow={authed && PEOPLE[arg] ? (
+            badge={authed && following.has(arg) && person(arg)?.followsYou ? "Friends" : authed && person(arg)?.followsYou ? "Follows you" : null}
+            follow={authed && person(arg) ? (
               <button type="button" className="dp-follow" aria-pressed={following.has(arg)} onClick={() => toggleFollow(arg)}>
-                {following.has(arg) ? "Following" : PEOPLE[arg].followsYou ? "Follow back" : "Follow"}
+                {following.has(arg) ? "Following" : person(arg).followsYou ? "Follow back" : "Follow"}
               </button>
             ) : null}
             onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} />
@@ -2150,7 +2179,7 @@ export default function App() {
               let saved = {};
               if (supabase) {
                 try { saved = await createTextPost(uid, { title: p.title, body: p.body, tags: p.tags }); }
-                catch (e) { setToast(`Couldn't publish: ${e.message}`); return; }
+                catch (e) { console.error("Publish failed", e); setToast(errorText(e, "publish")); return; }
               }
               logAction("post.create", { post_id: saved.id ?? p.id, format: "text" });
               setPosts((ps) => [{ ...p, ...saved, items: [], status: "posted" }, ...ps]);

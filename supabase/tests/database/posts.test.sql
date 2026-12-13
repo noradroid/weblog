@@ -67,9 +67,9 @@ select throws_ok($$delete from public.posts where title = 'hello'$$, '42501', nu
 select throws_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000001', 'photo', 't', 'c', '[{"kind":"image","mime_type":"image/jpeg","size_bytes":1000,"width":10,"height":10}]'::jsonb)$$,
   '42501', null, 'authenticated cannot call prepare_post');
 select tests.as_anon();
-select throws_ok($$select public.finalize_post('00000000-0000-0000-0000-000000000001', gen_random_uuid())$$,
+select throws_ok($$select weblog.finalize_post('00000000-0000-0000-0000-000000000001', gen_random_uuid())$$,
   '42501', null, 'anon cannot call finalize_post');
-select throws_ok($$select public.confirm_media('00000000-0000-0000-0000-000000000001', gen_random_uuid())$$,
+select throws_ok($$select weblog.confirm_media('00000000-0000-0000-0000-000000000001', gen_random_uuid())$$,
   '42501', null, 'anon cannot call confirm_media');
 
 -- prepare_post validation
@@ -128,25 +128,25 @@ select is((select count(*)::int from public.posts where type = 'carousel'), 0, '
 
 -- confirm_media / finalize
 select tests.as_service();
-select throws_ok($$select public.confirm_media('00000000-0000-0000-0000-000000000002', (select id from public.post_media where sequence = 1))$$,
+select throws_ok($$select weblog.confirm_media('00000000-0000-0000-0000-000000000002', (select id from public.post_media where sequence = 1))$$,
   'PT404', 'media not found', 'only the owner can confirm media');
-select lives_ok($$select public.confirm_media('00000000-0000-0000-0000-000000000001', (select id from public.post_media where sequence = 1))$$,
+select lives_ok($$select weblog.confirm_media('00000000-0000-0000-0000-000000000001', (select id from public.post_media where sequence = 1))$$,
   'first media item confirmed on its own');
-select lives_ok($$select public.confirm_media('00000000-0000-0000-0000-000000000001', (select id from public.post_media where sequence = 1))$$,
+select lives_ok($$select weblog.confirm_media('00000000-0000-0000-0000-000000000001', (select id from public.post_media where sequence = 1))$$,
   'confirm_media is idempotent');
-select throws_ok($$select public.finalize_post('00000000-0000-0000-0000-000000000001', (select id from public.posts where type = 'carousel'))$$,
+select throws_ok($$select weblog.finalize_post('00000000-0000-0000-0000-000000000001', (select id from public.posts where type = 'carousel'))$$,
   'PT409', 'media not uploaded', 'cannot finalize while an item is still missing');
 select tests.reset();
 select is((select status from public.posts where type = 'carousel'), 'pending_upload', 'post stays pending with one item missing');
 select is((select count(*)::int from public.post_media where uploaded_at is not null), 1, 'only the confirmed item has uploaded_at');
 select tests.as_service();
-select lives_ok($$select public.confirm_media('00000000-0000-0000-0000-000000000001', (select id from public.post_media where sequence = 2))$$,
+select lives_ok($$select weblog.confirm_media('00000000-0000-0000-0000-000000000001', (select id from public.post_media where sequence = 2))$$,
   'second media item confirmed');
-select throws_ok($$select public.finalize_post('00000000-0000-0000-0000-000000000002', (select id from public.posts where type = 'carousel'))$$,
+select throws_ok($$select weblog.finalize_post('00000000-0000-0000-0000-000000000002', (select id from public.posts where type = 'carousel'))$$,
   'PT404', 'post not found', 'only the owner can finalize');
-select lives_ok($$select public.finalize_post('00000000-0000-0000-0000-000000000001', (select id from public.posts where type = 'carousel'))$$,
+select lives_ok($$select weblog.finalize_post('00000000-0000-0000-0000-000000000001', (select id from public.posts where type = 'carousel'))$$,
   'owner can finalize once every item is confirmed');
-select lives_ok($$select public.finalize_post('00000000-0000-0000-0000-000000000001', (select id from public.posts where type = 'carousel'))$$,
+select lives_ok($$select weblog.finalize_post('00000000-0000-0000-0000-000000000001', (select id from public.posts where type = 'carousel'))$$,
   'finalize is idempotent');
 select tests.reset();
 select is((select status from public.posts where type = 'carousel'), 'posted', 'post is posted after finalize');
@@ -239,8 +239,8 @@ create temp table swap on commit drop as
    join public.posts p on p.id = m.post_id where p.user_id = '00000000-0000-0000-0000-000000000004';
 grant all on swap to service_role, anon;
 select tests.as_service();
-select lives_ok($$select public.confirm_media('00000000-0000-0000-0000-000000000004', (select old_id from swap))$$, 'swap fixture confirmed');
-select lives_ok($$select public.finalize_post('00000000-0000-0000-0000-000000000004', (select post_id from swap))$$, 'swap fixture finalized');
+select lives_ok($$select weblog.confirm_media('00000000-0000-0000-0000-000000000004', (select old_id from swap))$$, 'swap fixture confirmed');
+select lives_ok($$select weblog.finalize_post('00000000-0000-0000-0000-000000000004', (select post_id from swap))$$, 'swap fixture finalized');
 select throws_ok($$select public.replace_media('00000000-0000-0000-0000-000000000001', (select old_id from swap), '{"kind":"image","mime_type":"image/png","size_bytes":2000}'::jsonb)$$,
   'PT404', 'media not found', 'only the owner can replace a file');
 select throws_ok($$select public.replace_media('00000000-0000-0000-0000-000000000004', (select old_id from swap), '{"kind":"video","mime_type":"video/mp4","size_bytes":2000}'::jsonb)$$,
@@ -258,7 +258,7 @@ select lives_ok($$select public.replace_media('00000000-0000-0000-0000-000000000
 select tests.reset();
 select is((select count(*)::int from public.post_media where replaces_media_id = (select old_id from swap) and deleted_at is null), 1, 'a second swap discards the previous pending file');
 select tests.as_service();
-select lives_ok($$select public.confirm_media('00000000-0000-0000-0000-000000000004', (select id from public.post_media where replaces_media_id = (select old_id from swap) and deleted_at is null))$$, 'new file confirmed');
+select lives_ok($$select weblog.confirm_media('00000000-0000-0000-0000-000000000004', (select id from public.post_media where replaces_media_id = (select old_id from swap) and deleted_at is null))$$, 'new file confirmed');
 select is((select jsonb_array_length(public.commit_post_media('00000000-0000-0000-0000-000000000004', (select post_id from swap)))), 1, 'commit returns the replaced file for deletion');
 select is((select jsonb_array_length(public.commit_post_media('00000000-0000-0000-0000-000000000004', (select post_id from swap)))), 0, 'commit is idempotent');
 select tests.reset();
@@ -296,7 +296,7 @@ select tests.reset();
 create temp table disc on commit drop as select id as post_id from public.posts where user_id = '00000000-0000-0000-0000-000000000005';
 grant all on disc to service_role, anon, authenticated;
 select tests.as_service();
-select lives_ok($$select public.confirm_media('00000000-0000-0000-0000-000000000005', (select id from public.post_media where post_id = (select post_id from disc) and sequence = 1))$$, 'one file was uploaded before the discard');
+select lives_ok($$select weblog.confirm_media('00000000-0000-0000-0000-000000000005', (select id from public.post_media where post_id = (select post_id from disc) and sequence = 1))$$, 'one file was uploaded before the discard');
 select throws_ok($$select public.discard_pending_post('00000000-0000-0000-0000-000000000001', (select post_id from disc))$$, 'PT404', 'post not found', 'only the owner can discard');
 select is((select jsonb_array_length(public.discard_pending_post('00000000-0000-0000-0000-000000000005', (select post_id from disc)))), 2, 'discard returns every file to delete from the bucket, uploaded or not');
 select is((select jsonb_array_length(public.discard_pending_post('00000000-0000-0000-0000-000000000005', (select post_id from disc)))), 2, 'discard is idempotent until the files are marked purged');

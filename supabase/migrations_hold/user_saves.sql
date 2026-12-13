@@ -15,7 +15,7 @@ create table public.save_folders (
 
 create trigger save_folders_set_updated_at
   before update of name on public.save_folders
-  for each row execute function public.set_updated_at();
+  for each row execute function weblog.set_updated_at();
 
 create table public.user_saves (
   user_id        uuid not null references public.user_profiles (id),

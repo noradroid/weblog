@@ -105,26 +105,26 @@ select tests.reset();
 select is((select array_agg(tag order by tag) from public.post_tags pt join public.posts p on p.id = pt.post_id where p.content like '早上好%'),
   (select array_agg(t order by t) from unnest(array['咖啡', 'café', '東京_2026', 'हिन्दी', 'über', 'ελλάδα', 'straße']) t),
   'non-ASCII hashtags and hand-added tags work, lowercased, stopping at punctuation');
-select ok(public.is_valid_tag(public.normalize_tag('Cafe' || chr(769))) and public.normalize_tag('Cafe' || chr(769)) = 'café', 'decomposed accents are stored as NFC');
-select ok(not public.is_valid_tag('a$b') and not public.is_valid_tag('a.b') and not public.is_valid_tag('a b') and not public.is_valid_tag('Café'),
+select ok(weblog.is_valid_tag(weblog.normalize_tag('Cafe' || chr(769))) and weblog.normalize_tag('Cafe' || chr(769)) = 'café', 'decomposed accents are stored as NFC');
+select ok(not weblog.is_valid_tag('a$b') and not weblog.is_valid_tag('a.b') and not weblog.is_valid_tag('a b') and not weblog.is_valid_tag('Café'),
   'symbols, punctuation, spaces and uppercase are not valid tags');
-select ok(public.is_valid_tag(repeat('字', 30)) and not public.is_valid_tag(repeat('字', 31)), 'the 30 character limit counts characters, not bytes');
+select ok(weblog.is_valid_tag(repeat('字', 30)) and not weblog.is_valid_tag(repeat('字', 31)), 'the 30 character limit counts characters, not bytes');
 
 -- spaces of every width and invisible characters
-select ok(not bool_or(public.is_valid_tag('a' || chr(cp) || 'b')),
+select ok(not bool_or(weblog.is_valid_tag('a' || chr(cp) || 'b')),
   'no space of any width is allowed in a tag')
   from unnest(array[x'0020', x'00A0', x'2002', x'2009', x'200A', x'202F', x'205F', x'3000']::int[]) as cp;
-select ok(not bool_or(public.is_valid_tag('a' || chr(cp) || 'b')),
+select ok(not bool_or(weblog.is_valid_tag('a' || chr(cp) || 'b')),
   'zero-width and other invisible characters are not allowed in a tag')
   from unnest(array[x'200B', x'2060', x'FEFF', x'00AD', x'200E', x'202E', x'2066', x'3164', x'FFA0', x'115F', x'2800', x'180E', x'E0041']::int[]) as cp;
-select ok(public.is_valid_tag('👨' || chr(x'200D'::int) || '👩') and public.is_valid_tag('می' || chr(x'200C'::int) || 'خواهم'),
+select ok(weblog.is_valid_tag('👨' || chr(x'200D'::int) || '👩') and weblog.is_valid_tag('می' || chr(x'200C'::int) || 'خواهم'),
   'zero-width joiner and non-joiner are allowed inside a tag');
-select ok(not public.is_valid_tag(chr(x'200D'::int) || 'a') and not public.is_valid_tag('a' || chr(x'200C'::int))
-  and not public.is_valid_tag('a' || chr(x'200D'::int) || chr(x'200D'::int) || 'b'),
+select ok(not weblog.is_valid_tag(chr(x'200D'::int) || 'a') and not weblog.is_valid_tag('a' || chr(x'200C'::int))
+  and not weblog.is_valid_tag('a' || chr(x'200D'::int) || chr(x'200D'::int) || 'b'),
   'but not at the start or end, or twice in a row');
-select is(public.extract_hashtags('#ab' || chr(x'200B'::int) || 'cd #x' || chr(x'3000'::int) || 'y'), array['ab', 'x'],
+select is(weblog.extract_hashtags('#ab' || chr(x'200B'::int) || 'cd #x' || chr(x'3000'::int) || 'y'), array['ab', 'x'],
   'an invisible character or full-width space ends a hashtag');
-select is(public.normalize_tag(chr(x'3000'::int) || '#Tag' || chr(x'00A0'::int)), 'tag', 'hand-added tags are trimmed of any whitespace');
+select is(weblog.normalize_tag(chr(x'3000'::int) || '#Tag' || chr(x'00A0'::int)), 'tag', 'hand-added tags are trimmed of any whitespace');
 
 select * from finish();
 rollback;

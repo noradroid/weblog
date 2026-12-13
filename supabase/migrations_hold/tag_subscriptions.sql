@@ -6,7 +6,7 @@ create table public.user_tag_subscriptions (
   tag        text not null,
   created_at timestamptz not null default now(),
   primary key (user_id, tag),
-  constraint user_tag_subscriptions_format check (public.is_valid_tag(tag))
+  constraint user_tag_subscriptions_format check (weblog.is_valid_tag(tag))
 );
 
 -- user_tag_subscriptions: private to the user.

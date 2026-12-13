@@ -55,9 +55,11 @@ supabase/
   config.jsonc        local config + Google sign-in + session limits
   migrations/         deployed: profiles, blog settings, posts (media, stats, tags on posts), their RLS and functions; storage_* files for the media bucket
   migrations_hold/    written, not deployed: social (comments, likes, follows, friends), social_policies, user_saves, tag_subscriptions
-  tests/database/     pgTAP tests for what is deployed (206 checks)
+  tests/database/     pgTAP tests for what is deployed (214 checks)
   tests_hold/         tests for the held migrations (102 checks); outside tests/ so `supabase test db` skips them
 ```
+
+Schemas: `public` holds the tables and the functions the API calls (`prepare_post`, `verify_media`, `delete_post`, …). `weblog` holds functions only the database calls: trigger functions, tag helpers, `add_media_item`, `confirm_media`, `finalize_post` and `app_setting_int`. `weblog` is not an API schema, so nothing outside the database can call them. New internal functions go in `weblog`.
 
 ### Local
 
@@ -125,11 +127,24 @@ Files live in the Supabase Storage bucket `media`, created by `*_storage_media_b
 - **Writes**: there are no `storage.objects` policies, so a browser can never upload, overwrite or delete with its own JWT. A Vercel function checks the user's token, runs `prepare_post` or `replace_media` (which apply the daily limits), then creates a signed upload URL for each key. The browser uploads straight to Storage with it; the file never passes through Vercel.
 - **Signed upload URL**: valid for one exact key and cannot overwrite an existing file. Storage keeps the token valid for 2 hours and that can't be shortened, so confirm enforces 1 hour: a file created more than an hour after `post_media.upload_signed_at` is deleted and refused (`upload_expired`); `sign` gives fresh URLs. The bucket rejects anything over 50 MiB or outside the allowed mime types.
 - **Confirm**: `api/media/confirm` reads the uploaded object's size and type. If they don't match the row, it deletes the object (the same URL can upload again) and returns 422. Otherwise it calls `confirm_media`.
-- **Limits in two places**: the bucket's `file_size_limit` and mime list must match `c_max_video` and the mime list in `add_media_item`. `storage_media.test.sql` checks both.
+- **Bucket vs. limits**: the bucket's `file_size_limit` must stay at or above the max video size, and its mime list must match the one in `add_media_item`. Raising the video limit above 50 MiB needs a bucket migration too.
 
 Endpoints (POST, `Authorization: Bearer <access token>`): `api/media/prepare`, `sign` (fresh URLs for a reopened draft), `confirm`, `finalize`, `discard`, `replace`, `commit`, and `api/posts/delete` (deletes any post and its files right away). `vite` does not serve `api/`; run `vercel dev` to try uploads locally.
 
 Server-side env vars (Vercel, Production and Preview): `SUPABASE_SECRET_KEY` and `CRON_SECRET`, plus the existing `VITE_SUPABASE_URL`.
+
+### Limits
+
+Each limit is set per environment in two places that must match: a Vercel env var (read by the app or the API) and a database setting (read by the functions that enforce it). Unset, both fall back to the defaults.
+
+| Limit | Default | Vercel env var | Database setting |
+|---|---|---|---|
+| Posts per day | 4 | `DAILY_POST_LIMIT` | `weblog.daily_post_limit` |
+| Media files per day | 40 | (none, the database only) | `weblog.daily_upload_limit` |
+| Max photo size | 10 MB | `VITE_MAX_IMAGE_MB` | `weblog.max_image_mb` |
+| Max video size | 50 MB | `VITE_MAX_VIDEO_MB` | `weblog.max_video_mb` |
+
+Set a database setting (read by `weblog.app_setting_int`) in the SQL editor: `alter database postgres set weblog.daily_post_limit = '4';`. New connections use it. `VITE_*` values are built into the app, so changing one needs a redeploy.
 
 ### Cleanup
 

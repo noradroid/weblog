@@ -3,7 +3,7 @@ import { supabase } from "./supabase.js";
 
 // Site-wide flags from public.feature_flags. Until they load (or without Supabase) every flag
 // reads as its fallback here. A disabled flag reads as its default_value.
-const FALLBACK = { dev_mode: false };
+const FALLBACK = { dev_mode: false, show_seed_content: false };
 
 let flags = { ...FALLBACK };
 const listeners = new Set();
@@ -18,5 +18,7 @@ async function load() {
 load();
 
 const subscribe = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+
+export const getFlag = (name) => flags[name];
 
 export const useFlag = (name) => useSyncExternalStore(subscribe, () => flags[name]);

@@ -29,7 +29,7 @@ create index comments_user_idx   on public.comments (user_id, created_at desc);
 
 create trigger comments_set_updated_at
   before update of comment on public.comments
-  for each row execute function public.set_updated_at();
+  for each row execute function weblog.set_updated_at();
 
 create table public.post_user_likes (
   post_id    uuid not null references public.posts (id),

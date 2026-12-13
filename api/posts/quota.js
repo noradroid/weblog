@@ -1,8 +1,8 @@
 import { admin, dbError, handle, json, requireUser } from "../_lib/supabase.js";
 
-// Same limit and day boundary as the posts_enforce_daily_limit trigger: 4 posts per Singapore calendar day,
-// deleted posts included.
-const DAILY_POSTS = 4;
+// Same limit and day boundary as the posts_enforce_daily_limit trigger: DAILY_POSTS per Singapore calendar day,
+// deleted posts included. DAILY_POST_LIMIT must match the database setting weblog.daily_post_limit.
+const DAILY_POSTS = Number(process.env.DAILY_POST_LIMIT) > 0 ? Number(process.env.DAILY_POST_LIMIT) : 4;
 const SGT_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
