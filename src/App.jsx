@@ -471,7 +471,7 @@ const FORMATS = [
 ];
 const MAX_ITEMS = 10;
 const MIN = 60000;
-const T0 = Date.now();
+const T0 = new Date(2026, 11, 12, 12, 0).getTime();
 const ago = (m) => T0 - m * MIN;
 const pic = (s) => `https://picsum.photos/seed/${s}/1200/900`;
 const CLIPS = [
