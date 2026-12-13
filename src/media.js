@@ -90,7 +90,9 @@ async function processImage(file) {
   }
 }
 
-function videoElementPoster(file) {
+const span = (trim, duration) => (trim ? Math.max(0, Math.min(trim.end, duration || trim.end) - trim.start) : duration);
+
+function videoElementPoster(file, trim) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const v = document.createElement("video");
@@ -99,11 +101,11 @@ function videoElementPoster(file) {
     v.preload = "auto";
     const done = (fn, arg) => { URL.revokeObjectURL(url); v.removeAttribute("src"); fn(arg); };
     v.onerror = () => done(reject, new MediaError("This video couldn't be read."));
-    v.onloadedmetadata = () => { v.currentTime = Math.min(0.5, (v.duration || 1) / 2); };
+    v.onloadedmetadata = () => { v.currentTime = (trim ? trim.start : 0) + Math.min(0.5, (span(trim, v.duration) || 1) / 2); };
     v.onseeked = async () => {
       try {
         const p = await encode(v, v.videoWidth, v.videoHeight, PREVIEW_EDGE, PREVIEW_Q);
-        done(resolve, { preview: p.blob, width: v.videoWidth, height: v.videoHeight, duration: v.duration });
+        done(resolve, { preview: p.blob, width: v.videoWidth, height: v.videoHeight, duration: span(trim, v.duration) });
       } catch (e) { done(reject, e); }
     };
     v.src = url;
@@ -111,45 +113,46 @@ function videoElementPoster(file) {
 }
 
 const MUTE_FAILED = "The sound couldn't be removed from this video. Try another file, or turn off Mute.";
+const TRIM_FAILED = "This video couldn't be trimmed in this browser. Try another browser, or undo the trim.";
 
-async function processVideo(file, onProgress, signal, mute) {
+async function processVideo(file, onProgress, signal, mute, trim) {
   const keepOriginal = async () => {
     const info = await videoElementPoster(file);
     return { file, mime: file.type, size: file.size, width: info.width, height: info.height, duration: info.duration, preview: info.preview, originalSize: file.size, optimized: false, muted: false };
   };
-  // Muted: the uploaded file must have no audio track, so falling back to the original is not allowed.
+  // Muted or trimmed: the upload must differ from the original, so falling back to it is not allowed.
   const fallback = async () => {
-    if (!mute) return keepOriginal();
+    if (!mute && !trim) return keepOriginal();
     try {
-      return await remuxMuted(file, onProgress, signal);
+      return await remux(file, onProgress, signal, mute, trim);
     } catch (e) {
       if (signal.aborted) throw e;
-      throw new MediaError(MUTE_FAILED);
+      throw new MediaError(trim ? TRIM_FAILED : MUTE_FAILED);
     }
   };
   if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") return fallback();
   let out;
   try {
-    out = await transcodeVideo(file, onProgress, signal, mute);
+    out = await transcodeVideo(file, onProgress, signal, mute, trim);
   } catch (e) {
     if (signal.aborted) throw e;
     out = null;
   }
-  if (!out || (mute && !out.muted)) return fallback();
+  if (!out || (mute && !out.muted) || (trim && !out.optimized)) return fallback();
   return out;
 }
 
-// Copies the video stream as it is (re-encoding only if the container needs it) and drops the audio.
-// Works without WebCodecs for most MP4 and WebM files.
-async function remuxMuted(file, onProgress, signal) {
+// Copies the video stream as it is (re-encoding only if the container needs it), dropping the audio when
+// muted and cutting to the trim (from the keyframe at or before its start). Works without WebCodecs for most MP4 and WebM files.
+async function remux(file, onProgress, signal, mute, trim) {
   const mb = await import("mediabunny");
-  const info = await videoElementPoster(file);
+  const info = await videoElementPoster(file, trim);
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
   try {
     const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
-    const conversion = await mb.Conversion.init({ input, output, tracks: "primary", audio: { discard: true }, showWarnings: false });
-    const lostVideo = conversion.discardedTracks.some((d) => d.track.isVideoTrack() && d.reason !== "discarded_by_user");
-    if (!conversion.isValid || lostVideo) throw new MediaError(MUTE_FAILED);
+    const conversion = await mb.Conversion.init({ input, output, tracks: "primary", ...(mute && { audio: { discard: true } }), ...(trim && { trim }), showWarnings: false });
+    const lost = conversion.discardedTracks.some((d) => d.reason !== "discarded_by_user" && (d.track.isVideoTrack() || !mute));
+    if (!conversion.isValid || lost) throw new MediaError(trim ? TRIM_FAILED : MUTE_FAILED);
     const onAbort = () => conversion.cancel();
     signal.addEventListener("abort", onAbort);
     conversion.onProgress = (p) => onProgress(p);
@@ -160,7 +163,7 @@ async function remuxMuted(file, onProgress, signal) {
     }
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     const out = new Blob([output.target.buffer], { type: "video/mp4" });
-    return { file: out, mime: "video/mp4", size: out.size, width: info.width, height: info.height, duration: info.duration, preview: info.preview, originalSize: file.size, optimized: true, muted: true };
+    return { file: out, mime: "video/mp4", size: out.size, width: info.width, height: info.height, duration: info.duration, preview: info.preview, originalSize: file.size, optimized: true, muted: !!mute };
   } finally {
     input.dispose();
   }
@@ -178,19 +181,21 @@ function videoBitrate(size, duration, audio) {
 
 // Predicts the uploaded file from the metadata alone, the way processVideo will choose it, so a file
 // that will end up over the limit is refused before it is optimized. Null when it can't tell.
-async function estimate(file, mute) {
+async function estimate(file, mute, trim) {
   if (!file.type.startsWith("video/")) return file.type === "image/gif" ? { mime: file.type, size: file.size, optimized: false } : null;
   const original = { mime: file.type, size: file.size, optimized: false };
-  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") return mute ? null : original;
+  if (typeof VideoEncoder === "undefined" || typeof VideoDecoder === "undefined") return mute || trim ? null : original;
   const mb = await import("mediabunny");
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
   try {
     const duration = await input.computeDuration();
     if (!duration) return null;
     const audio = !mute && Boolean(await input.getPrimaryAudioTrack().catch(() => null));
-    const size = Math.round(((videoBitrate(file.size, duration, audio) + (audio ? AUDIO_BPS : 0)) * duration) / 8);
-    // An unmuted re-encode that isn't smaller is thrown away for the original.
-    return size < file.size || mute ? { mime: "video/mp4", size, optimized: true } : original;
+    const len = span(trim, duration);
+    const srcSize = file.size * (len / duration);
+    const size = Math.round(((videoBitrate(srcSize, len, audio) + (audio ? AUDIO_BPS : 0)) * len) / 8);
+    // An unmuted, untrimmed re-encode that isn't smaller is thrown away for the original.
+    return size < file.size || mute || trim ? { mime: "video/mp4", size, optimized: true } : original;
   } catch {
     return null;
   } finally {
@@ -198,23 +203,25 @@ async function estimate(file, mute) {
   }
 }
 
-async function transcodeVideo(file, onProgress, signal, mute) {
+async function transcodeVideo(file, onProgress, signal, mute, trim) {
   const mb = await import("mediabunny");
   const input = new mb.Input({ source: new mb.BlobSource(file), formats: mb.ALL_FORMATS });
   try {
     const track = await input.getPrimaryVideoTrack().catch(() => null);
     if (!track || !(await track.canDecode())) return null;
     const audio = mute ? null : await input.getPrimaryAudioTrack().catch(() => null);
-    const duration = await input.computeDuration();
+    const full = await input.computeDuration();
+    const duration = span(trim, full);
+    const srcSize = file.size * (duration / full);
     const w = track.displayWidth, h = track.displayHeight;
 
     const sink = new mb.CanvasSink(track);
-    const frame = await sink.getCanvas(Math.min(0.5, duration / 2)) || await sink.getCanvas(await track.getFirstTimestamp());
+    const frame = await sink.getCanvas((trim ? trim.start : 0) + Math.min(0.5, duration / 2)) || await sink.getCanvas(await track.getFirstTimestamp());
     if (!frame) return null;
     const preview = await encode(frame.canvas, frame.canvas.width, frame.canvas.height, PREVIEW_EDGE, PREVIEW_Q);
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
 
-    const vbps = videoBitrate(file.size, duration, Boolean(audio));
+    const vbps = videoBitrate(srcSize, duration, Boolean(audio));
     const box = fitEven(w, h, VIDEO_EDGE);
     const acodec = (await mb.canEncodeAudio("aac")) ? "aac" : "opus";
     const output = new mb.Output({ format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }), target: new mb.BufferTarget() });
@@ -222,6 +229,7 @@ async function transcodeVideo(file, onProgress, signal, mute) {
       input, output, tracks: "primary",
       video: { ...box, fit: "fill", codec: "avc", quality: new mb.Quality({ bitrate: vbps }), forceTranscode: true },
       audio: mute ? { discard: true } : { codec: acodec, quality: new mb.Quality({ bitrate: AUDIO_BPS }), forceTranscode: true },
+      ...(trim && { trim }),
       showWarnings: false,
     });
     const lostTrack = conversion.discardedTracks.some((d) => d.reason !== "discarded_by_user");
@@ -239,11 +247,11 @@ async function transcodeVideo(file, onProgress, signal, mute) {
     if (signal.aborted) throw new DOMException("Aborted", "AbortError");
     const out = new Blob([output.target.buffer], { type: "video/mp4" });
     const result = { file: out, mime: "video/mp4", size: out.size, width: box.width, height: box.height, duration, preview: preview.blob, originalSize: file.size, optimized: true, muted: !!mute };
-    if (out.size < file.size) return result;
-    if (!mute) return original;
-    // Muted but no smaller: a plain copy without the audio is usually smaller still.
+    if (out.size < srcSize) return result;
+    if (!mute && !trim) return original;
+    // Muted or trimmed but no smaller: a plain copy of the stream is usually smaller still.
     try {
-      const copy = await remuxMuted(file, () => {}, signal);
+      const copy = await remux(file, () => {}, signal, mute, trim);
       return copy.size < out.size ? copy : result;
     } catch (e) {
       if (signal.aborted) throw e;
@@ -272,7 +280,8 @@ function acquire(kind, signal) {
 }
 
 // options.mute: drop the audio track from a video (the uploaded file has no sound at all).
-export function startMediaJob(file, { mute = false } = {}) {
+// options.trim: { start, end } in seconds, the part of a video to keep.
+export function startMediaJob(file, { mute = false, trim = null } = {}) {
   const ctrl = new AbortController();
   const listeners = new Set();
   let state = { status: "queued", progress: 0, result: null, error: null, errorDetail: null };
@@ -280,7 +289,7 @@ export function startMediaJob(file, { mute = false } = {}) {
 
   const video = file.type.startsWith("video/");
   const run = async () => {
-    const guess = await estimate(file, mute);
+    const guess = await estimate(file, mute, trim);
     if (ctrl.signal.aborted) throw aborted();
     const early = guess && limitError(guess, { estimate: true });
     if (early) throw new MediaError(early.message, early.brief);
@@ -288,7 +297,7 @@ export function startMediaJob(file, { mute = false } = {}) {
     let result;
     try {
       set({ status: "processing" });
-      result = video ? await processVideo(file, (p) => set({ progress: p }), ctrl.signal, mute) : await processImage(file);
+      result = video ? await processVideo(file, (p) => set({ progress: p }), ctrl.signal, mute, trim) : await processImage(file);
     } finally {
       release();
     }
@@ -313,6 +322,7 @@ export function startMediaJob(file, { mute = false } = {}) {
   return {
     file,
     mute,
+    trim,
     promise,
     cancel: () => ctrl.abort(),
     getState: () => state,

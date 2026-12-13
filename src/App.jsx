@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useReducer } from "react";
 import {
   Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
-  Film, Images, Volume2, VolumeX, Share2, ArrowLeft,
+  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
 import { startMediaJob } from "./media.js";
@@ -246,6 +246,9 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-lb-x:hover{background:rgba(255,255,255,.26)}
 .dp-lb-n{position:absolute;top:max(20px,calc(env(safe-area-inset-top,0px) + 8px));right:max(16px,env(safe-area-inset-right,0px));font-size:13px;color:#fff;font-variant-numeric:tabular-nums;pointer-events:none}
 .dp-lb .dp-arrow{background:rgba(255,255,255,.16)}
+.dp-zoomer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none;cursor:zoom-in;user-select:none}
+.dp-zoomer[data-zoomed="true"]{cursor:grab}
+.dp-zoomer img{transform-origin:center;will-change:transform}
 
 /* buttons */
 .dp-primary{height:40px;padding:0 var(--s4);border-radius:var(--r-btn);background:var(--ink);color:var(--bg);font-size:15px;font-weight:600}
@@ -301,6 +304,24 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-mute{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--ink2);cursor:pointer}
 .dp-mute input{width:auto;accent-color:var(--ink)}
 .dp-inline .dp-mute{color:var(--ink2);text-decoration:none}
+.dp-trim-btn{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--ink2);justify-self:start}
+.dp-trim{position:fixed;inset:0;z-index:80;display:flex;flex-direction:column;background:#000;color:#fff;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
+.dp-trim-h{display:flex;align-items:center;justify-content:space-between;gap:var(--s3);padding:var(--s3) var(--s4)}
+.dp-trim-h .dp-quiet{color:#fff}
+.dp-trim-h strong{font-size:16px}
+.dp-trim video{flex:1;min-height:0;width:100%;object-fit:contain;background:#000}
+.dp-trim-c{width:100%;max-width:660px;margin:0 auto;box-sizing:border-box;display:grid;gap:var(--s2);padding:var(--s4) max(20px,env(safe-area-inset-right,0px)) var(--s5) max(20px,env(safe-area-inset-left,0px))}
+.dp-trim-row{display:flex;align-items:center;gap:var(--s4)}
+.dp-trim-play{flex:none;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.16);color:#fff}
+.dp-trim-bar{position:relative;flex:1;height:48px;margin:0 22px;touch-action:none;cursor:pointer}
+.dp-trim-bar::before{content:"";position:absolute;left:0;right:0;top:50%;height:6px;margin-top:-3px;border-radius:3px;background:rgba(255,255,255,.22)}
+.dp-trim-sel{position:absolute;top:50%;height:6px;margin-top:-3px;background:#fff}
+.dp-trim-head{position:absolute;top:10px;bottom:10px;width:2px;margin-left:-1px;background:var(--accent);pointer-events:none}
+.dp-trim-hd{position:absolute;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;display:grid;place-items:center;touch-action:none;cursor:ew-resize;outline:none}
+.dp-trim-hd::after{content:"";width:14px;height:30px;border-radius:4px;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.5)}
+.dp-trim-hd:focus-visible::after{outline:2px solid var(--accent);outline-offset:2px}
+.dp-trim-t{display:flex;justify-content:space-between;gap:var(--s3);font-size:13px;color:rgba(255,255,255,.75);font-variant-numeric:tabular-nums}
+.dp-trim-t button{color:#fff;text-decoration:underline;text-underline-offset:3px}
 .dp-inline{flex-wrap:wrap;align-items:center;row-gap:var(--s2)}
 .dp-inline .dp-mstat{white-space:nowrap}
 .dp-seg2{display:inline-flex;border:1px solid var(--rule);border-radius:var(--r-btn);overflow:hidden;font-size:13px}
@@ -902,9 +923,101 @@ function Carousel({ items, viewer, autoplay, sound, onOpen }) {
   );
 }
 
+// Image that zooms: pinch, wheel, or double-tap/double-click; drag to pan while zoomed.
+const ZMAX = 5;
+function ZoomImage({ src, onZoom, onBackdrop, resetRef }) {
+  const ref = useRef(null);
+  const [t, setTState] = useState({ s: 1, x: 0, y: 0 });
+  const tr = useRef(t);
+  const pts = useRef(new Map());
+  const g = useRef(null);
+  const tap = useRef({ at: 0, x: 0, y: 0, moved: false });
+
+  const center = () => { const r = ref.current.getBoundingClientRect(); return { cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width, h: r.height }; };
+  const set = (n) => {
+    const { w, h } = center();
+    const s = Math.min(ZMAX, Math.max(1, n.s));
+    const mx = ((s - 1) * w) / 2, my = ((s - 1) * h) / 2;
+    const next = s === 1 ? { s: 1, x: 0, y: 0 } : { s, x: Math.min(mx, Math.max(-mx, n.x)), y: Math.min(my, Math.max(-my, n.y)) };
+    tr.current = next;
+    setTState(next);
+  };
+  // New scale s, keeping the content under screen point (qx, qy) where it was (from transform `from`, anchor (ax, ay)).
+  const zoomAt = (s, qx, qy, from = tr.current, ax = qx, ay = qy) => {
+    const { cx, cy } = center();
+    const k = Math.min(ZMAX, Math.max(1, s)) / from.s;
+    set({ s, x: qx - cx - (ax - cx - from.x) * k, y: qy - cy - (ay - cy - from.y) * k });
+  };
+
+  useEffect(() => { onZoom && onZoom(t.s > 1); }, [t.s > 1]);
+  useEffect(() => { if (resetRef) resetRef.current = () => { if (tr.current.s > 1) { set({ s: 1 }); return true; } return false; }; });
+  useEffect(() => {
+    const el = ref.current;
+    const onWheel = (e) => { e.preventDefault(); zoomAt(tr.current.s * Math.exp(-e.deltaY * 0.002), e.clientX, e.clientY); };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const begin = () => {
+    const p = [...pts.current.values()];
+    if (p.length >= 2) {
+      const [a, b] = p;
+      g.current = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2, t: tr.current };
+    } else if (p.length === 1) g.current = { px: p[0].x, py: p[0].y, t: tr.current };
+    else g.current = null;
+  };
+  const down = (e) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size === 1) tap.current = { ...tap.current, x: e.clientX, y: e.clientY, moved: false };
+    else tap.current.moved = true;
+    begin();
+  };
+  const move = (e) => {
+    if (!pts.current.has(e.pointerId)) return;
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (Math.hypot(e.clientX - tap.current.x, e.clientY - tap.current.y) > 8) tap.current.moved = true;
+    const st = g.current;
+    if (!st) return;
+    const p = [...pts.current.values()];
+    if (p.length >= 2 && st.d) {
+      const [a, b] = p;
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      zoomAt(st.t.s * (d / st.d), (a.x + b.x) / 2, (a.y + b.y) / 2, st.t, st.mx, st.my);
+    } else if (p.length === 1 && st.px !== undefined && st.t.s > 1) {
+      set({ s: st.t.s, x: st.t.x + p[0].x - st.px, y: st.t.y + p[0].y - st.py });
+    }
+  };
+  const up = (e) => {
+    if (!pts.current.delete(e.pointerId)) return;
+    begin();
+    if (pts.current.size || tap.current.moved) return;
+    const now = performance.now();
+    if (now - tap.current.at < 300) {
+      tap.current.at = 0;
+      if (tr.current.s > 1) set({ s: 1 }); else zoomAt(2.5, e.clientX, e.clientY);
+    } else {
+      tap.current.at = now;
+      if (e.target === e.currentTarget && tr.current.s === 1 && onBackdrop) {
+        const at = now;
+        setTimeout(() => { if (tap.current.at === at) onBackdrop(); }, 300);
+      }
+    }
+  };
+
+  return (
+    <div className="dp-zoomer" ref={ref} data-zoomed={t.s > 1}
+      onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+      <img src={src} alt="" draggable={false} style={{ transform: `translate(${t.x}px, ${t.y}px) scale(${t.s})` }} />
+    </div>
+  );
+}
+
 // Fullscreen viewer for feed media. Arrow keys / swipe move between items, Esc closes.
 function Lightbox({ items, start, onClose }) {
   const [i, setI] = useState(start);
+  const [zoomed, setZoomed] = useState(false);
+  const unzoom = useRef(null);
   const x0 = useRef(null);
   const closeRef = useRef(null);
   const it = items[i];
@@ -921,7 +1034,7 @@ function Lightbox({ items, start, onClose }) {
   useEffect(() => {
     // Capture, and Escape stops there, so a dialog underneath (the composer) stays open.
     const onKey = (e) => {
-      if (e.key === "Escape") { e.stopPropagation(); onClose(); }
+      if (e.key === "Escape") { e.stopPropagation(); if (!(unzoom.current && unzoom.current())) onClose(); }
       else if (e.key === "ArrowLeft") prev();
       else if (e.key === "ArrowRight") next();
     };
@@ -932,16 +1045,16 @@ function Lightbox({ items, start, onClose }) {
   return (
     <div className="dp-lb" role="dialog" aria-modal="true" aria-label="Media viewer"
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      onTouchStart={(e) => { x0.current = e.touches[0].clientX; }}
+      onTouchStart={(e) => { x0.current = e.touches.length === 1 && !zoomed ? e.touches[0].clientX : null; }}
       onTouchEnd={(e) => {
-        if (x0.current === null) return;
+        if (x0.current === null || zoomed) return;
         const dx = e.changedTouches[0].clientX - x0.current;
         x0.current = null;
         if (Math.abs(dx) > 50) (dx < 0 ? next : prev)();
       }}>
       {it.type === "video"
         ? <video key={i} src={it.src} poster={it.poster} muted={it.muted} controls autoPlay playsInline />
-        : <img key={i} src={it.src} alt="" draggable={false} />}
+        : <ZoomImage key={i} src={it.src} onZoom={setZoomed} onBackdrop={onClose} resetRef={unzoom} />}
       <button type="button" className="dp-lb-x" ref={closeRef} aria-label="Close" onClick={onClose}><X size={22} /></button>
       {items.length > 1 && <span className="dp-lb-n">{i + 1}/{items.length}</span>}
       {i > 0 && <button type="button" className="dp-arrow" data-side="left" aria-label="Previous" onClick={prev}><ChevronLeft size={20} /></button>}
@@ -1158,6 +1271,117 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
 }
 
 // -------------------------------------------------------------- composer ----
+const MIN_TRIM = 0.5;
+const fmtTrim = (s) => `${fmtDur(s)}.${Math.min(9, Math.floor((s % 1) * 10))}`;
+
+// Picks the part of a video to keep: drag the two handles; the preview loops over the kept part.
+function TrimEditor({ src, muted, trim, onDone, onClose }) {
+  const vref = useRef(null);
+  const bar = useRef(null);
+  const drag = useRef(null);
+  const [dur, setDur] = useState(null);
+  const [r, setR] = useState(trim);
+  const rr = useRef(r);
+  rr.current = r;
+  const [cur, setCur] = useState(trim ? trim.start : 0);
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
+  const seek = (t) => { const v = vref.current; if (v) { v.currentTime = t; setCur(t); } };
+  const timeAt = (x) => { const b = bar.current.getBoundingClientRect(); return Math.min(1, Math.max(0, (x - b.left) / b.width)) * dur; };
+  const setEdge = (side, t) => {
+    const c = rr.current;
+    const n = side === "start"
+      ? { start: Math.max(0, Math.min(t, c.end - MIN_TRIM)), end: c.end }
+      : { start: c.start, end: Math.min(dur, Math.max(t, c.start + MIN_TRIM)) };
+    setR(n);
+    seek(side === "start" ? n.start : n.end);
+  };
+  const toggle = () => {
+    const v = vref.current;
+    if (!v) return;
+    if (v.paused) {
+      if (v.currentTime < r.start || v.currentTime >= r.end - 0.05) v.currentTime = r.start;
+      const p = v.play(); if (p && p.catch) p.catch(() => {});
+    } else v.pause();
+  };
+  const handle = (side) => ({
+    className: "dp-trim-hd", role: "slider", tabIndex: 0, "data-side": side,
+    "aria-label": side === "start" ? "Start" : "End",
+    "aria-valuemin": 0, "aria-valuemax": Math.round(dur * 10) / 10, "aria-valuenow": Math.round(r[side] * 10) / 10,
+    "aria-valuetext": fmtTrim(r[side]),
+    style: { left: `${(r[side] / dur) * 100}%` },
+    onPointerDown: (e) => { e.stopPropagation(); e.currentTarget.setPointerCapture(e.pointerId); drag.current = side; vref.current && vref.current.pause(); },
+    onPointerMove: (e) => { if (drag.current === side) setEdge(side, timeAt(e.clientX)); },
+    onPointerUp: () => { drag.current = null; },
+    onPointerCancel: () => { drag.current = null; },
+    onKeyDown: (e) => {
+      const d = e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      setEdge(side, r[side] + d * (e.shiftKey ? 1 : 0.1));
+    },
+  });
+  const done = () => {
+    if (!r || !dur) return onClose();
+    const whole = r.start < 0.05 && r.end > dur - 0.05;
+    onDone(whole ? null : { start: Math.round(r.start * 1000) / 1000, end: Math.round(r.end * 1000) / 1000 });
+  };
+
+  return (
+    <div className="dp-trim" role="dialog" aria-modal="true" aria-label="Trim video">
+      <div className="dp-trim-h">
+        <button type="button" className="dp-quiet" onClick={onClose}>Cancel</button>
+        <strong>Trim</strong>
+        <button type="button" className="dp-primary" disabled={!dur} onClick={done}>Done</button>
+      </div>
+      <video ref={vref} src={src} muted={muted} playsInline preload="auto"
+        onClick={dur ? toggle : undefined}
+        onLoadedMetadata={(e) => {
+          const d = e.currentTarget.duration;
+          if (!isFinite(d) || d <= 0) return;
+          setDur(d);
+          const n = rr.current ? { start: Math.min(rr.current.start, d), end: Math.min(rr.current.end, d) } : { start: 0, end: d };
+          setR(n);
+          e.currentTarget.currentTime = n.start;
+        }}
+        onTimeUpdate={(e) => {
+          const v = e.currentTarget, c = rr.current;
+          if (c && !v.paused && v.currentTime >= c.end) v.currentTime = c.start;
+          setCur(v.currentTime);
+        }}
+        onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} />
+      <div className="dp-trim-c">
+        {dur && r ? (
+          <>
+            <div className="dp-trim-row">
+              <button type="button" className="dp-trim-play" aria-label={playing ? "Pause" : "Play"} onClick={toggle}>
+                {playing ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
+              </button>
+              <div className="dp-trim-bar" ref={bar} onPointerDown={(e) => seek(Math.min(r.end, Math.max(r.start, timeAt(e.clientX))))}>
+                <div className="dp-trim-sel" style={{ left: `${(r.start / dur) * 100}%`, right: `${100 - (r.end / dur) * 100}%` }} />
+                <div className="dp-trim-head" style={{ left: `${(cur / dur) * 100}%` }} />
+                <div {...handle("start")} />
+                <div {...handle("end")} />
+              </div>
+            </div>
+            <div className="dp-trim-t">
+              <span>{fmtTrim(r.start)}</span>
+              <span>{fmtTrim(r.end - r.start)} kept · <button type="button" onClick={() => { setR({ start: 0, end: dur }); seek(0); }}>Reset</button></span>
+              <span>{fmtTrim(r.end)}</span>
+            </div>
+          </>
+        ) : <div className="dp-trim-t"><span>Loading…</span></div>}
+      </div>
+    </div>
+  );
+}
+
 function Composer({ onClose, onPublish, quota }) {
   const [format, setFormat] = useState("text");
   const [title, setTitle] = useState("");
@@ -1167,6 +1391,7 @@ function Composer({ onClose, onPublish, quota }) {
   const [tags, setTags] = useState([]);
   const [preview, setPreview] = useState(false);
   const [viewing, setViewing] = useState(null); // index of the draft item open in the lightbox
+  const [trimming, setTrimming] = useState(null); // id of the draft video open in the trim editor
   const taRef = useRef(null);
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -1184,6 +1409,9 @@ function Composer({ onClose, onPublish, quota }) {
     return url;
   };
   const srcOf = (f) => ((!dev || showOpt) && optSrc(f)) || f.src; // without dev_mode the optimized file is swapped in once ready
+  // The original plays only its trimmed part; the optimized file is already cut.
+  const viewSrc = (f) => { const s = srcOf(f); return f.trim && s === f.src ? `${s}#t=${f.trim.start},${f.trim.end}` : s; };
+  const lengthOf = (f) => (f.trim ? f.trim.end - f.trim.start : f.duration);
   const dropOpt = (job) => { const u = optUrls.current.get(job); if (u) { URL.revokeObjectURL(u); optUrls.current.delete(job); } };
   const anyOpt = files.some((f) => optSrc(f));
   const allDone = files.every((f) => f.job.getState().status === "done");
@@ -1224,7 +1452,7 @@ function Composer({ onClose, onPublish, quota }) {
     const room = format === "carousel" ? MAX_ITEMS - files.length : 1;
     const mapped = ok.slice(0, room).map((f) => ({
       id: `f${++fileCounter}`, type: f.type.startsWith("video/") ? "video" : "image",
-      src: URL.createObjectURL(f), name: f.name, file: f, mute: false, job: startMediaJob(f),
+      src: URL.createObjectURL(f), name: f.name, file: f, mute: false, trim: null, job: startMediaJob(f),
     }));
     if (!mapped.length) return;
     if (format !== "carousel") files.forEach(forget);
@@ -1246,13 +1474,25 @@ function Composer({ onClose, onPublish, quota }) {
   // Muting re-runs the video's optimization without the audio track, so the upload has no sound.
   function setMute(f, mute) {
     f.job.cancel(); dropOpt(f.job);
-    const job = startMediaJob(f.file, { mute });
+    const job = startMediaJob(f.file, { mute, trim: f.trim });
     setFiles((prev) => prev.map((x) => (x.id === f.id ? { ...x, mute, job } : x)));
+  }
+  // Trimming re-runs the video's optimization on the kept part only.
+  function setTrim(f, trim) {
+    setTrimming(null);
+    if (JSON.stringify(trim) === JSON.stringify(f.trim)) return;
+    f.job.cancel(); dropOpt(f.job);
+    const job = startMediaJob(f.file, { mute: f.mute, trim });
+    setFiles((prev) => prev.map((x) => (x.id === f.id ? { ...x, trim, job } : x)));
   }
   const setDuration = (f, d) => { if (isFinite(d)) setFiles((prev) => prev.map((x) => (x.id === f.id ? { ...x, duration: d } : x))); };
   const MuteToggle = ({ f }) => f.type === "video" ? (
-    <label className="dp-mute"><input type="checkbox" checked={f.mute} onChange={(e) => setMute(f, e.target.checked)} />Mute</label>
+    <>
+      <label className="dp-mute"><input type="checkbox" checked={f.mute} onChange={(e) => setMute(f, e.target.checked)} />Mute</label>
+      <button type="button" className="dp-trim-btn" onClick={() => setTrimming(f.id)}><Scissors size={15} />{f.trim ? "Trimmed" : "Trim"}</button>
+    </>
   ) : null;
+  const trimFile = files.find((f) => f.id === trimming);
 
   function wrap(before, after = before, ph = "text") {
     const el = taRef.current;
@@ -1329,14 +1569,14 @@ function Composer({ onClose, onPublish, quota }) {
             single ? (
               <div style={{ display: "grid", gap: 12 }}>
                 {single.type === "video"
-                  ? <video key={srcOf(single)} className="dp-preview" src={srcOf(single)} controls playsInline muted={single.mute} onLoadedMetadata={(e) => setDuration(single, e.currentTarget.duration)} />
+                  ? <video key={viewSrc(single)} className="dp-preview" src={viewSrc(single)} controls playsInline muted={single.mute} onLoadedMetadata={(e) => setDuration(single, e.currentTarget.duration)} />
                   : <img className="dp-preview" src={srcOf(single)} alt="" />}
                 <div className="dp-inline">
                   <label>Replace<input type="file" className="dp-hide" accept={accept} onChange={(e) => { addFiles(e.target.files); e.target.value = ""; }} /></label>
                   <button type="button" className="dp-quiet" onClick={() => removeFile(single)}>Remove</button>
                   <MuteToggle f={single} />
                   <span className="dp-grow" />
-                  {single.duration > 0 && <span className="dp-mstat">{fmtDur(single.duration)}</span>}
+                  {lengthOf(single) > 0 && <span className="dp-mstat">{fmtDur(lengthOf(single))}</span>}
                   <MediaStatus job={single.job} type={single.type} dev={dev} />
                 </div>
               </div>
@@ -1365,10 +1605,10 @@ function Composer({ onClose, onPublish, quota }) {
                   {files.map((f, i) => (
                     <li className="dp-file" key={f.id}>
                       <button type="button" className="dp-thumb dp-zoom" aria-label={`View ${f.name}`} onClick={() => setViewing(i)}>
-                        {f.type === "video" ? <video key={srcOf(f)} src={`${srcOf(f)}#t=0.1`} preload="metadata" muted playsInline onLoadedMetadata={(e) => setDuration(f, e.currentTarget.duration)} /> : <img src={srcOf(f)} alt="" />}
+                        {f.type === "video" ? <video key={viewSrc(f)} src={`${srcOf(f)}#t=${(f.trim && srcOf(f) === f.src ? f.trim.start : 0) + 0.1}`} preload="metadata" muted playsInline onLoadedMetadata={(e) => setDuration(f, e.currentTarget.duration)} /> : <img src={srcOf(f)} alt="" />}
                         <span className="dp-idx">{i + 1}</span>
                       </button>
-                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? `Video${f.duration > 0 ? ` ${fmtDur(f.duration)}` : ""}` : "Photo"}<MediaStatus job={f.job} type={f.type} dev={dev} prefix=" · " /></em><MuteToggle f={f} /></div>
+                      <div className="dp-file-t"><span>{f.name}</span><em>{f.type === "video" ? `Video${lengthOf(f) > 0 ? ` ${fmtDur(lengthOf(f))}` : ""}` : "Photo"}<MediaStatus job={f.job} type={f.type} dev={dev} prefix=" · " /></em><MuteToggle f={f} /></div>
                       <div className="dp-file-a">
                         <button type="button" aria-label="Move earlier" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
                         <button type="button" aria-label="Move later" disabled={i === files.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
@@ -1401,7 +1641,11 @@ function Composer({ onClose, onPublish, quota }) {
         </div>
       </div>
       {viewing !== null && files[viewing] && (
-        <Lightbox items={files.map((f) => ({ type: f.type, src: srcOf(f), muted: f.mute }))} start={viewing} onClose={() => setViewing(null)} />
+        <Lightbox items={files.map((f) => ({ type: f.type, src: viewSrc(f), muted: f.mute }))} start={viewing} onClose={() => setViewing(null)} />
+      )}
+      {trimFile && (
+        <TrimEditor src={trimFile.src} muted={trimFile.mute} trim={trimFile.trim}
+          onDone={(t) => setTrim(trimFile, t)} onClose={() => setTrimming(null)} />
       )}
     </div>
   );
