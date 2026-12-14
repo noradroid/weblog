@@ -17,6 +17,7 @@ function toPost(row, userId) {
     format: toFormat(row.type),
     status: row.status,
     createdAt: Date.parse(row.created_at),
+    edited: Date.parse(row.updated_at) - Date.parse(row.created_at) > 1000,
     title: row.title,
     body: row.content ?? "",
     caption: row.caption ?? "",
@@ -30,7 +31,7 @@ function toPost(row, userId) {
   };
 }
 
-const POST_COLS = "id, user_id, type, status, title, content, caption, created_at, author:user_profiles!posts_user_id_fkey(username), stats:post_stats(like_count, comment_count), post_media(kind, object_key, preview_key, sequence)";
+const POST_COLS = "id, user_id, type, status, title, content, caption, created_at, updated_at, author:user_profiles!posts_user_id_fkey(username), stats:post_stats(like_count, comment_count), post_media(kind, object_key, preview_key, sequence)";
 
 // Newest posted posts. Unfinished uploads are left out until resuming them is built.
 export async function fetchPosts(userId) {
@@ -83,6 +84,16 @@ export async function fetchPost(id, userId) {
     .maybeSingle();
   if (error) throw error;
   return data ? toPost(data, userId) : null;
+}
+
+// Edits the words of a post. Tags follow from the new text (a database trigger).
+export async function updatePost(id, { title, body, caption }) {
+  const patch = { title };
+  if (body !== undefined) patch.content = body;
+  if (caption !== undefined) patch.caption = caption;
+  const { data, error } = await supabase.from("posts").update(patch).eq("id", id).select("id").maybeSingle();
+  if (error) throw error;
+  if (!data) throw Object.assign(new Error("Post not found"), { code: "PT404" });
 }
 
 export async function createTextPost(userId, { title, body }) {

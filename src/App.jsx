@@ -10,7 +10,7 @@ import { useFlag, getFlag } from "./flags.js";
 import { supabase } from "./supabase.js";
 import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
-import { fetchPosts, fetchPostsByTag, fetchUserPosts, fetchPost, createTextPost, toDbType } from "./posts.js";
+import { fetchPosts, fetchPostsByTag, fetchUserPosts, fetchPost, updatePost, createTextPost, toDbType } from "./posts.js";
 import { fetchComments, addComment, editComment, deleteComment, likePost, likeComment, fetchLikedPosts, fetchTagSubs, setTagSub, fetchTagCounts } from "./social.js";
 import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, fetchBlog, saveBlog } from "./blog.js";
 import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
@@ -209,7 +209,16 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-c-act[aria-pressed="true"]{color:var(--accent)}
 .dp-c-gone{font-size:15px;font-style:italic;color:var(--ink3)}
 .dp-replies{margin-top:var(--s2);padding-left:var(--s4);border-left:1px solid var(--rule);display:grid;gap:var(--s4)}
-.dp-act-del{margin-left:auto}
+.dp-own{margin-left:auto;display:flex;gap:var(--s4)}
+.dp-edit{display:grid;gap:var(--s3);margin-top:var(--s2)}
+.dp-edit :is(input,textarea){border-bottom:1px solid var(--rule);padding:var(--s2) 0}
+.dp-edit :is(input,textarea):focus{border-bottom-color:var(--ink)}
+.dp .dp-edit :is(input,textarea):focus-visible{outline:0}
+.dp-edit textarea{display:block;resize:none;overflow:hidden}
+.dp-edit-title{font-family:var(--display);font-size:var(--title);line-height:1.18;font-weight:600;letter-spacing:-0.015em}
+.dp-edit-body{font-family:var(--serif);font-size:var(--prose);line-height:1.62}
+.dp-edit-cap{font-size:15px}
+.dp-edit .dp-gate-bar{margin-top:0}
 .dp-act-del:hover{color:var(--danger)}
 .dp-confirm{margin-top:var(--s2);padding:var(--s3) var(--s4);border:1px solid var(--rule);border-radius:var(--r-md);font-size:14px;color:var(--ink2)}
 .dp-confirm p{margin:0}
@@ -452,6 +461,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-menu .dp-opts button[aria-checked="true"]{border-color:var(--ink);font-weight:600}
 
 .dp-menu button[aria-checked="true"]{font-weight:600}
+.dp-mnote{padding:0 var(--s2) var(--s2);font-size:14px;color:var(--ink2)}
 .dp-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:60;background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:500}
 @media (min-width:760px){.dp-toast{bottom:var(--s6)}}
 ` + PALETTE_CSS + EFFECTS_CSS;
@@ -584,6 +594,12 @@ const SEED_COMMENTS = {
 
 // --------------------------------------------------------------- helpers ----
 const fmtTime = (ts) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ts));
+// "3 Dec", or "3 Dec 2025" outside this year.
+const fmtDate = (ts) => {
+  const d = new Date(ts);
+  const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
+  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", ...year }).format(d);
+};
 function dayLabel(ts) {
   const d = new Date(ts);
   const today = new Date();
@@ -594,7 +610,7 @@ function dayLabel(ts) {
   if (d.toDateString() === yest.toDateString()) return { main: "Yesterday", sub: short };
   return {
     main: new Intl.DateTimeFormat("en-GB", { weekday: "long" }).format(d),
-    sub: new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(d),
+    sub: fmtDate(ts),
   };
 }
 function groupByDay(posts) {
@@ -621,7 +637,7 @@ function relTime(ts) {
   const h = Math.round(m / 60);
   if (h < 24) return `${h}h ago`;
   const d = Math.round(h / 24);
-  return d < 30 ? `${d}d ago` : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(ts));
+  return d < 30 ? `${d}d ago` : fmtDate(ts);
 }
 const isUuid = (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id));
 const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -631,9 +647,7 @@ const postIdFromPath = () => {
   return m ? m[1] : null;
 };
 const pushPath = (path) => { try { window.history.pushState({}, "", path); } catch { /* sandboxed preview */ } };
-// Loading. The mock answers after a short, slightly random wait, roughly what a request to
-// Supabase from Singapore takes. The spinner fades in after 120ms, so a fast answer never flashes it.
-const wait = (min, max) => new Promise((r) => setTimeout(r, min + Math.random() * (max - min)));
+// The spinner fades in after 120ms, so a fast answer never flashes it.
 function Spinner({ label }) {
   return (
     <svg className="dp-spin" viewBox="0 0 24 24" fill="none" role={label ? "img" : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
@@ -646,10 +660,10 @@ function Spinner({ label }) {
 const Busy = ({ busy, children }) => <><span className="dp-lbl">{children}</span>{busy && <Spinner />}</>;
 function useBusy() {
   const [busy, setBusy] = useState(false);
-  const run = async (fn, min = 350, max = 650) => {
+  const run = async (fn) => {
     if (busy) return;
     setBusy(true);
-    try { await wait(min, max); await fn(); } finally { setBusy(false); }
+    try { await fn(); } finally { setBusy(false); }
   };
   return [busy, run];
 }
@@ -1134,8 +1148,52 @@ function Thumb({ item }) {
 }
 
 // ------------------------------------------------------------------ post ----
-function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes, onLike, onOpen, onShare, saved, onSave, onDelete, detail = false }) {
+// Edits a posted post's words: title and text, or title and caption. Media stays as it is.
+function PostEditor({ post, onSave, onCancel }) {
+  const text = post.format === "text";
+  const [title, setTitle] = useState(post.title || "");
+  const [words, setWords] = useState((text ? post.body : post.caption) || "");
+  const [err, setErr] = useState(null);
+  const [saving, run] = useBusy();
+  const ta = useRef(null);
+  useEffect(() => {
+    const el = ta.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [words]);
+  useEffect(() => { const el = ta.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
+  const ok = !text || words.trim().length > 0;
+  const save = () => {
+    if (!ok) return;
+    run(async () => {
+      try { await onSave({ title: title.trim() || null, ...(text ? { body: words } : { caption: words.trim() }) }); }
+      catch (e) { console.error("Couldn't edit post", e); setErr(errorText(e, "save your changes")); }
+    });
+  };
+  const keys = (e) => {
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) save();
+    else if (e.key === "Escape") onCancel();
+  };
+  return (
+    <div className="dp-edit">
+      <input className="dp-edit-title" placeholder="Title (optional)" aria-label="Title" maxLength={200} value={title}
+        onChange={(e) => { setErr(null); setTitle(e.target.value); }} onKeyDown={keys} />
+      <textarea ref={ta} rows={text ? 4 : 1} className={text ? "dp-edit-body" : "dp-edit-cap"} aria-label={text ? "Post" : "Caption"}
+        placeholder={text ? "Markdown works here." : "Caption (optional)"} maxLength={text ? 10000 : 2000} value={words}
+        onChange={(e) => { setErr(null); setWords(e.target.value); }} onKeyDown={keys} />
+      {err && <p className="dp-blog-err" role="alert">{err}</p>}
+      <div className="dp-gate-bar">
+        <button type="button" className="dp-btn-s" onClick={onCancel}>Cancel</button>
+        <button type="button" className="dp-btn-s" data-primary disabled={!ok} aria-busy={saving} onClick={save}><Busy busy={saving}>Save</Busy></button>
+      </div>
+    </div>
+  );
+}
+
+function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes, onLike, onOpen, onShare, saved, onSave, onDelete, onEdit, detail = false }) {
   const [confirming, setConfirming] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [deleting, runDelete] = useBusy();
   const handle = post.mine && username ? username : post.handle;
   const gate = (what) => { if (!canAct) onGate(what); return canAct; };
@@ -1156,13 +1214,24 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
             <time className="dp-time" dateTime={new Date(post.createdAt).toISOString()}>
               {detail ? `${dayLabel(post.createdAt).main}, ` : ""}{fmtTime(post.createdAt)}
             </time>
+            {post.edited && <span className="dp-time"> · edited</span>}
           </a>
         )}
       </div>
-      {post.title && <h3 className="dp-title">{post.title}</h3>}
-      {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
-      {post.format !== "text" && post.caption && <p className="dp-caption">{linkText(post.caption, `cap${post.id}`)}</p>}
-      {!pending && <div className="dp-actions">
+      {editing ? (
+        <>
+          {post.format !== "text" && <div className="dp-mv"><MediaView items={post.items} /></div>}
+          <PostEditor post={post} onCancel={() => setEditing(false)}
+            onSave={async (patch) => { await onEdit(post, patch); setEditing(false); }} />
+        </>
+      ) : (
+        <>
+          {post.title && <h3 className="dp-title">{post.title}</h3>}
+          {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
+          {post.format !== "text" && post.caption && <p className="dp-caption">{linkText(post.caption, `cap${post.id}`)}</p>}
+        </>
+      )}
+      {!pending && !editing && <div className="dp-actions">
         <button type="button" className="dp-act" aria-pressed={liked} aria-label="Like"
           onClick={(e) => { if (gate("like posts")) { pop(e.currentTarget, liked ? "off" : "like"); onLike(post); } }}>
           <span className="dp-ico"><Heart size={18} fill={liked ? "currentColor" : "none"} /></span>{likes}
@@ -1176,7 +1245,12 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
           <span className="dp-ico"><Bookmark size={18} fill={saved ? "currentColor" : "none"} /></span>
         </button>
         <button type="button" className="dp-act" aria-label="Share" onClick={() => onShare(post)}><Share2 size={18} /></button>
-        {post.mine && canAct && onDelete && <button type="button" className="dp-act dp-act-del" aria-expanded={confirming} onClick={() => setConfirming(true)}>Delete</button>}
+        {post.mine && canAct && (onEdit || onDelete) && (
+          <span className="dp-own">
+            {onEdit && <button type="button" className="dp-act" onClick={() => { setConfirming(false); setEditing(true); }}>Edit</button>}
+            {onDelete && <button type="button" className="dp-act dp-act-del" aria-expanded={confirming} onClick={() => setConfirming(true)}>Delete</button>}
+          </span>
+        )}
       </div>}
       {confirming && (
         <div className="dp-confirm" role="alert">
@@ -1184,7 +1258,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
           <div className="dp-confirm-btns">
             <button type="button" className="dp-btn-s" onClick={() => setConfirming(false)}>Cancel</button>
             <button type="button" className="dp-btn-s" data-danger-solid aria-busy={deleting}
-              onClick={() => runDelete(async () => { if (await onDelete(post)) setConfirming(false); }, 300, 550)}>
+              onClick={() => runDelete(async () => { if (await onDelete(post)) setConfirming(false); })}>
               <Busy busy={deleting}>Delete</Busy>
             </button>
           </div>
@@ -1214,7 +1288,7 @@ function CommentBox({ initial = "", placeholder, submitLabel = "Comment", persis
   const submit = () => {
     if (!ok) return;
     const t = text.trim();
-    run(async () => { try { await onSubmit(t); setText(""); } catch { /* onSubmit showed the error; keep the text */ } }, 300, 550);
+    run(async () => { try { await onSubmit(t); setText(""); } catch { /* onSubmit showed the error; keep the text */ } });
   };
   return (
     <div className="dp-cbox">
@@ -1311,7 +1385,7 @@ function Comments({ list, update, api, username, canAct, onGate, onSignIn, onErr
           <div className="dp-c-confirm" role="alert">
             Delete this comment?
             <button type="button" className="dp-btn-s" data-danger aria-busy={deleting}
-              onClick={() => runDelete(() => remove(c), 300, 550)}>
+              onClick={() => runDelete(() => remove(c))}>
               <Busy busy={deleting}>Delete</Busy>
             </button>
             <button type="button" className="dp-btn-s" onClick={() => setConfirming(null)}>Cancel</button>
@@ -1593,7 +1667,7 @@ function Composer({ onClose, onPublish, quota }) {
       id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
       format, title: title.trim() || null, body, caption: caption.trim(),
       items: files.map((f) => ({ type: f.type, src: f.src, job: f.job, mute: f.mute })),
-    }), 450, 800);
+    }));
   }
 
   const DropIcon = format === "image" ? ImagePlus : format === "video" ? Film : Images;
@@ -1906,7 +1980,7 @@ function BlogEditor({ username, blog, onPreview, onSave, onClose }) {
   const save = () => run(async () => {
     try { await onSave(d); onClose(); }
     catch (e) { console.error("Couldn't save blog", e); setErr(errorText(e, "save your blog")); }
-  }, 0, 0);
+  });
   return (
     <div className="dp-blog-ed">
       <label>
@@ -2091,10 +2165,11 @@ function ThemeButton({ theme, setTheme, className = "" }) {
   );
 }
 
-function LookPicker({ look, setLook }) {
+// lockedPalette: the colour of the blog being viewed, which replaces the visitor's own there.
+function LookPicker({ look, setLook, lockedPalette }) {
   const [open, setOpen] = useState(false);
   const ref = useRef(null);
-  const cur = PALETTES.find((p) => p.id === look.palette) || PALETTES[0];
+  const cur = PALETTES.find((p) => p.id === (lockedPalette || look.palette)) || PALETTES[0];
   useEffect(() => {
     if (!open) return;
     const away = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
@@ -2117,23 +2192,25 @@ function LookPicker({ look, setLook }) {
             ))}
           </div>
           <h4 className="dp-mh">Colour</h4>
-          <div role="radiogroup" aria-label="Colour">
+          {lockedPalette ? (
+            <p className="dp-mnote">This blog uses its own colour, {cur.name}. Your choice applies everywhere else.</p>
+          ) : <div role="radiogroup" aria-label="Colour">
             {PALETTES.map((p) => (
               <button key={p.id} type="button" role="radio" aria-checked={p.id === look.palette} onClick={() => setLook({ palette: p.id })}>
                 <span className="dp-sw" aria-hidden="true"><i style={{ background: p.bg }} /><i style={{ background: p.ink }} /><i style={{ background: p.accent }} /></span>
                 {p.name}
               </button>
             ))}
-          </div>
+          </div>}
         </div>
       )}
     </div>
   );
 }
-function Controls({ theme, setTheme, look, setLook, className = "" }) {
+function Controls({ theme, setTheme, look, setLook, lockedPalette, className = "" }) {
   return (
     <div className={`dp-controls ${className}`}>
-      <LookPicker look={look} setLook={setLook} />
+      <LookPicker look={look} setLook={setLook} lockedPalette={lockedPalette} />
       <ThemeButton theme={theme} setTheme={setTheme} />
     </div>
   );
@@ -2228,7 +2305,7 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
           </div>
           <p className="dp-status" data-state={state} role="status">{status}</p>
         </div>
-        <button type="button" className="dp-primary" disabled={state !== "ok" && state !== "unsaved"} aria-busy={saving} onClick={() => run(async () => { const err = await onConfirm(handle); if (err) setState(err.code === "23505" ? "taken" : "unsaved"); }, 0, 0)}><Busy busy={saving}>Continue</Busy></button>
+        <button type="button" className="dp-primary" disabled={state !== "ok" && state !== "unsaved"} aria-busy={saving} onClick={() => run(async () => { const err = await onConfirm(handle); if (err) setState(err.code === "23505" ? "taken" : "unsaved"); })}><Busy busy={saving}>Continue</Busy></button>
       </main>
     </Shell>
   );
@@ -2263,12 +2340,10 @@ export default function App() {
   const [tagPosts, setTagPosts] = useState({}); // tag -> real posts with it, newest first
   const [userPosts, setUserPosts] = useState({}); // handle -> real posts by them, newest first
   const [onePosts, setOnePosts] = useState({}); // post id -> that post fetched on its own, or null when it isn't there
+  const [feedReady, setFeedReady] = useState(false);
   const [likedPosts, setLikedPosts] = useState(() => new Set());
   const [likeCounts, setLikeCounts] = useState({}); // post id -> count after your likes this session
   const [storyPosts, setStoryPosts] = useState([]);
-  // Pages load once per session; going back to one you've seen is instant, as with a cached query.
-  const loaded = useRef(new Set());
-  const [, setLoadTick] = useState(0);
   const [comments, setComments] = useState(SEED_COMMENTS);
   const [gateMsg, setGateMsg] = useState(null);
   const [saved, setSaved] = useState(() => new Set());
@@ -2284,13 +2359,6 @@ export default function App() {
 
   const authed = auth === "authed";
   const guest = auth === "guest";
-  const pageKey = view === "post" || view === "user" || view === "tag" ? `${view}:${arg}`
-    : view === "topics" ? (authed ? view : "feed") : "feed";
-  // A post or blog page also waits for its own query.
-  const waiting = Boolean(supabase) && (
-    view === "post" ? isUuid(arg) && !(arg in onePosts) && !posts.some((p) => String(p.id) === arg)
-      : view === "user" ? !(arg in userPosts) : false);
-  const pageLoading = (authed || guest) && (!loaded.current.has(pageKey) || waiting);
   // The blog this page shows, if any: it sets the page's palette and effect for every visitor.
   const blogHandle = view === "user" ? arg : null;
   const ownBlog = authed && blogHandle === username;
@@ -2308,15 +2376,6 @@ export default function App() {
     const name = blogHandle && (blogs[blogHandle]?.name || `@${blogHandle}`);
     document.title = name ? `${name} · strayblog` : "strayblog";
   }, [blogHandle, blogs]);
-
-  useEffect(() => {
-    if (!pageLoading) return;
-    let live = true;
-    // A post page also fetches its comments, so it takes a little longer.
-    const [min, max] = pageKey.startsWith("post:") ? [450, 750] : [300, 600];
-    wait(min, max).then(() => { if (!live) return; loaded.current.add(pageKey); setLoadTick((n) => n + 1); });
-    return () => { live = false; };
-  }, [pageKey, pageLoading]);
 
   useEffect(() => {
     const onPop = () => {
@@ -2348,17 +2407,24 @@ export default function App() {
       (ids) => setLikedPosts((prev) => new Set([...prev, ...ids])),
       (e) => console.error("Couldn't load likes", e));
   };
+  // The feed loads on start and again each time you come back to it, so it doesn't go stale.
+  const feedFor = useRef(undefined); // the user the feed was last fetched for
   useEffect(() => {
+    if (view !== "feed" && feedFor.current === uid) return;
+    if (feedFor.current !== uid) { setLikedPosts(new Set()); setLikeCounts({}); }
+    feedFor.current = uid;
     let live = true;
-    setLikedPosts(new Set()); setLikeCounts({});
     fetchPosts(uid).then((remote) => {
       if (!live) return;
       const ids = new Set(remote.map((p) => p.id));
       setPosts((ps) => [...remote, ...ps.filter((p) => !p.remote && !ids.has(p.id))].sort((a, b) => b.createdAt - a.createdAt));
+      // Fresh counts replace the ones adjusted by your likes this session.
+      setLikeCounts((m) => { const n = { ...m }; ids.forEach((id) => delete n[id]); return n; });
       addLiked(remote);
-    }, (e) => { console.error("Couldn't load posts", e); setToast(errorText(e, "load posts")); });
+      setFeedReady(true);
+    }, (e) => { console.error("Couldn't load posts", e); if (live) { setFeedReady(true); setToast(errorText(e, "load posts")); } });
     return () => { live = false; };
-  }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [uid, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!db) { setSubs(new Set()); return; }
@@ -2403,7 +2469,7 @@ export default function App() {
     let live = true;
     fetchPostsByTag(arg, uid).then(
       (list) => { if (!live) return; setTagPosts((m) => ({ ...m, [arg]: list })); addLiked(list); },
-      (e) => { console.error("Couldn't load tag", e); if (live) setToast(errorText(e, "load this tag")); });
+      (e) => { console.error("Couldn't load tag", e); if (live) { setTagPosts((m) => ({ ...m, [arg]: m[arg] || [] })); setToast(errorText(e, "load this tag")); } });
     return () => { live = false; };
   }, [view, arg, uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -2511,12 +2577,25 @@ export default function App() {
     try { await navigator.clipboard.writeText(url); setToast("Link copied"); }
     catch { setToast(url); }
   };
-  // A post can be in the feed, a blog, a tag page and on its own; a delete reaches all of them.
+  // A post can be in the feed, a blog, a tag page and on its own; changes reach all of them.
+  const patchPost = (id, fn) => {
+    const list = (l) => l.map((p) => (p.id === id ? fn(p) : p));
+    const lists = (m) => Object.fromEntries(Object.entries(m).map(([k, l]) => [k, list(l)]));
+    setPosts(list); setUserPosts(lists); setTagPosts(lists);
+    setOnePosts((m) => (m[id] ? { ...m, [id]: fn(m[id]) } : m));
+  };
   const forgetPost = (id) => {
     const list = (l) => l.filter((p) => p.id !== id);
     const lists = (m) => Object.fromEntries(Object.entries(m).map(([k, l]) => [k, list(l)]));
     setPosts(list); setUserPosts(lists); setTagPosts(lists);
     setOnePosts((m) => (id in m ? { ...m, [id]: null } : m));
+  };
+  // Throws on failure, so the editor stays open with the error.
+  const editPost = async (post, patch) => {
+    if (supabase && isUuid(post.id)) await updatePost(post.id, patch);
+    logAction("post.edit", { post_id: post.id });
+    patchPost(post.id, (p) => ({ ...p, ...patch, edited: true }));
+    setToast("Post updated");
   };
   // Real posts go through the API; seed and local-only posts are just removed. Returns true when deleted.
   const removePost = async (post) => {
@@ -2578,22 +2657,25 @@ export default function App() {
   const handleOf = (p) => (p.mine && username ? username : p.handle);
   const entry = (p) => ({ post: p, username, canAct: authed, onGate: gate, commentCount: countOf(p),
     liked: likedPosts.has(p.id), likes: likesOf(p), onLike: toggleLike, onOpen: openPost,
-    onShare: share, saved: saved.has(p.id), onSave: toggleSave, onDelete: removePost });
+    onShare: share, saved: saved.has(p.id), onSave: toggleSave, onDelete: removePost, onEdit: editPost });
   const friends = [...following].filter((h) => person(h)?.followsYou).sort();
   const showTopics = authed && subs.size > 0;
 
-  // Seed and just-written posts match by their text; real ones come from post_tags once loaded.
-  const tagPagePosts = view !== "tag" ? [] : tagPosts[arg]
-    ? [...live.filter((p) => !p.remote && postTags(p).includes(arg) && !tagPosts[arg].some((q) => q.id === p.id)), ...tagPosts[arg]]
-        .sort((a, b) => b.createdAt - a.createdAt)
-    : live.filter((p) => postTags(p).includes(arg));
-  // A blog's real posts come from its own query; seed and just-written posts are added when they match.
+  // A page's real posts come from its own query; seed and just-written posts are added when they match.
   const withLocal = (remote, match, from = live) => {
     const local = from.filter((p) => !p.remote && match(p) && !(remote || []).some((q) => q.id === p.id));
     return remote ? [...local, ...remote].sort((a, b) => b.createdAt - a.createdAt) : from.filter(match);
   };
+  const tagPagePosts = view === "tag" ? withLocal(tagPosts[arg], (p) => postTags(p).includes(arg)) : [];
   // Your own blog also shows your posts that are still uploading.
   const theirs = view === "user" ? withLocal(userPosts[arg], (p) => handleOf(p) === arg, authed && arg === username ? posts : live) : [];
+  // Loading means waiting on the page's own query. Pages seen before show what they had while they refresh.
+  const pageLoading = (authed || guest) && Boolean(supabase) && (
+    view === "post" ? !current && isUuid(postId) && !(postId in onePosts)
+      : view === "user" ? !(arg in blogs) || !(arg in userPosts)
+      : view === "tag" ? !(arg in tagPosts)
+      : view === "topics" && authed ? false
+      : !feedReady && posts.length === 0);
   const nav = { openUser, openTag };
   const blog = (ownBlog && blogDraft) || (blogHandle && blogs[blogHandle]) || DEFAULT_BLOG;
   const onBlog = Boolean(blogHandle) && !pageLoading;
@@ -2622,7 +2704,7 @@ export default function App() {
                 ? <button type="button" className="dp-link" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>Profile</button>
                 : <button type="button" className="dp-link" onClick={goLogin}>Sign in</button>}
             </nav>
-            <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} />
+            <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} lockedPalette={onBlog ? blog.palette : null} />
           </div>
         </div>
       </header>
@@ -2639,7 +2721,7 @@ export default function App() {
                   <PostEntry detail post={current} username={username} canAct={authed} onGate={gate}
                     commentCount={countOf(current)} liked={likedPosts.has(current.id)} likes={likesOf(current)} onLike={toggleLike}
                     onOpen={openPost} onShare={share}
-                    saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} />
+                    saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} onEdit={editPost} />
                   <Comments list={comments[current.id] || []} update={updateComments(current.id)} api={commentApi(current.id)}
                     username={username} canAct={authed} onGate={gate} onSignIn={goLogin}
                     onError={(e, action) => setToast(errorText(e, action))} />
