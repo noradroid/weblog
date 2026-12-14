@@ -58,6 +58,33 @@ export async function fetchPostsByTag(tag, userId) {
   return data.map((row) => toPost(row, userId));
 }
 
+// Newest posted posts by one user, looked up by handle.
+export async function fetchUserPosts(handle, userId) {
+  if (!supabase) return [];
+  const { data, error } = await supabase
+    .from("posts")
+    .select(POST_COLS.replace("user_profiles!posts_user_id_fkey(username)", "user_profiles!posts_user_id_fkey!inner(username)"))
+    .eq("author.username", handle)
+    .eq("status", "posted")
+    .order("created_at", { ascending: false })
+    .limit(FEED_LIMIT);
+  if (error) throw error;
+  return data.map((row) => toPost(row, userId));
+}
+
+// One posted post, or null when it doesn't exist, was deleted or isn't posted yet.
+export async function fetchPost(id, userId) {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("posts")
+    .select(POST_COLS)
+    .eq("id", id)
+    .eq("status", "posted")
+    .maybeSingle();
+  if (error) throw error;
+  return data ? toPost(data, userId) : null;
+}
+
 export async function createTextPost(userId, { title, body }) {
   const { data, error } = await supabase
     .from("posts")

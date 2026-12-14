@@ -10,7 +10,7 @@ import { useFlag, getFlag } from "./flags.js";
 import { supabase } from "./supabase.js";
 import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
-import { fetchPosts, fetchPostsByTag, createTextPost, toDbType } from "./posts.js";
+import { fetchPosts, fetchPostsByTag, fetchUserPosts, fetchPost, createTextPost, toDbType } from "./posts.js";
 import { fetchComments, addComment, editComment, deleteComment, likePost, likeComment, fetchLikedPosts, fetchTagSubs, setTagSub, fetchTagCounts } from "./social.js";
 import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, fetchBlog, saveBlog } from "./blog.js";
 import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
@@ -183,7 +183,8 @@ button[aria-busy="true"] > .dp-spin{position:absolute;inset:0;margin:auto}
 .dp-clist{margin-top:var(--s5);display:grid;gap:var(--s5)}
 .dp-c-meta{display:flex;align-items:baseline;gap:var(--s2);flex-wrap:wrap}
 .dp-c-text{margin-top:2px;font-size:15px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
-.dp-mention{color:var(--accent)}
+.dp-mention,.dp-prose a.dp-mention{color:var(--accent);text-decoration:none}
+.dp-mention:hover,.dp-prose a.dp-mention:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-tag{color:var(--accent);text-decoration:none}
 .dp-tag:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-prose a.dp-tag{text-decoration:none}
@@ -799,9 +800,32 @@ function buildThreads(list) {
     .sort((a, b) => b.head.createdAt - a.head.createdAt);
 }
 
-function withMention(text) {
-  const m = /^(@[a-z0-9._]+)(\s[\s\S]*)?$/.exec(text);
-  return m ? <><span className="dp-mention">{m[1]}</span>{m[2]}</> : text;
+function MentionLink({ handle, children }) {
+  const nav = React.useContext(Nav);
+  return (
+    <a className="dp-mention" href={`/u/${handle}`} onClick={(e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+      e.preventDefault(); e.stopPropagation(); nav.openUser(handle);
+    }}>{children}</a>
+  );
+}
+// @handles as written: not after a letter, digit, dot, @ or / (so emails and URLs stay plain text).
+const MENTION_RE = /(?<![\p{L}\p{N}_.@/])@([a-z0-9._]{3,30})(?![a-z0-9_])/giu;
+// Plain text with every @handle and #word turned into a link.
+function linkText(text, base = "x") {
+  if (!text) return text;
+  const out = [];
+  let last = 0, i = 0;
+  for (const m of text.matchAll(MENTION_RE)) {
+    const raw = m[1].replace(/\.+$/, ""); // a sentence-ending dot isn't part of the handle
+    const h = raw.toLowerCase();
+    if (handleProblem(h) || RESERVED.includes(h)) continue;
+    if (m.index > last) out.push(...[].concat(linkTags(text.slice(last, m.index), `${base}-m${i}`)));
+    out.push(<MentionLink key={`${base}-@${i++}`} handle={h}>@{raw}</MentionLink>);
+    last = m.index + 1 + raw.length;
+  }
+  if (last < text.length) out.push(...[].concat(linkTags(text.slice(last), `${base}-m${i}`)));
+  return out;
 }
 
 function inline(text, base) {
@@ -809,7 +833,7 @@ function inline(text, base) {
   const re = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
   let last = 0, m, i = 0;
   while ((m = re.exec(text))) {
-    if (m.index > last) out.push(...[].concat(linkTags(text.slice(last, m.index), `${base}-h${i}`)));
+    if (m.index > last) out.push(...[].concat(linkText(text.slice(last, m.index), `${base}-h${i}`)));
     const t = m[0];
     const k = `${base}-${i++}`;
     if (t.startsWith("**")) out.push(<strong key={k}>{t.slice(2, -2)}</strong>);
@@ -822,7 +846,7 @@ function inline(text, base) {
     }
     last = m.index + t.length;
   }
-  if (last < text.length) out.push(...[].concat(linkTags(text.slice(last), `${base}-h${i}`)));
+  if (last < text.length) out.push(...[].concat(linkText(text.slice(last), `${base}-h${i}`)));
   return out;
 }
 
@@ -1137,7 +1161,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
       </div>
       {post.title && <h3 className="dp-title">{post.title}</h3>}
       {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
-      {post.format !== "text" && post.caption && <p className="dp-caption">{linkTags(post.caption, `cap${post.id}`)}</p>}
+      {post.format !== "text" && post.caption && <p className="dp-caption">{linkText(post.caption, `cap${post.id}`)}</p>}
       {!pending && <div className="dp-actions">
         <button type="button" className="dp-act" aria-pressed={liked} aria-label="Like"
           onClick={(e) => { if (gate("like posts")) { pop(e.currentTarget, liked ? "off" : "like"); onLike(post); } }}>
@@ -1271,7 +1295,7 @@ function Comments({ list, update, api, username, canAct, onGate, onSignIn, onErr
             onCancel={() => setEditing(null)} />
         ) : (
           <>
-            <p className="dp-c-text">{withMention(c.text)}</p>
+            <p className="dp-c-text">{linkText(c.text, c.id)}</p>
             <div className="dp-c-acts">
               <button type="button" className="dp-c-act" aria-pressed={isLiked} aria-label="Like comment"
                 onClick={(e) => { if (gate("like comments")) { pop(e.currentTarget, isLiked ? "off" : "like"); like(c); } }}>
@@ -2237,6 +2261,8 @@ export default function App() {
   const [subs, setSubs] = useState(() => new Set());
   const [tagCounts, setTagCounts] = useState({});
   const [tagPosts, setTagPosts] = useState({}); // tag -> real posts with it, newest first
+  const [userPosts, setUserPosts] = useState({}); // handle -> real posts by them, newest first
+  const [onePosts, setOnePosts] = useState({}); // post id -> that post fetched on its own, or null when it isn't there
   const [likedPosts, setLikedPosts] = useState(() => new Set());
   const [likeCounts, setLikeCounts] = useState({}); // post id -> count after your likes this session
   const [storyPosts, setStoryPosts] = useState([]);
@@ -2260,7 +2286,11 @@ export default function App() {
   const guest = auth === "guest";
   const pageKey = view === "post" || view === "user" || view === "tag" ? `${view}:${arg}`
     : view === "topics" ? (authed ? view : "feed") : "feed";
-  const pageLoading = (authed || guest) && !loaded.current.has(pageKey);
+  // A post or blog page also waits for its own query.
+  const waiting = Boolean(supabase) && (
+    view === "post" ? isUuid(arg) && !(arg in onePosts) && !posts.some((p) => String(p.id) === arg)
+      : view === "user" ? !(arg in userPosts) : false);
+  const pageLoading = (authed || guest) && (!loaded.current.has(pageKey) || waiting);
   // The blog this page shows, if any: it sets the page's palette and effect for every visitor.
   const blogHandle = view === "user" ? arg : null;
   const ownBlog = authed && blogHandle === username;
@@ -2346,6 +2376,26 @@ export default function App() {
       (e) => { console.error("Couldn't load comments", e); if (live) setToast(errorText(e, "load comments")); });
     return () => { live = false; };
   }, [view, arg, uid]);
+
+  // A post page fetches its post, so a link to one that isn't in the feed still opens.
+  useEffect(() => {
+    if (view !== "post" || !supabase || !isUuid(arg)) return;
+    let live = true;
+    fetchPost(arg, uid).then(
+      (p) => { if (!live) return; setOnePosts((m) => ({ ...m, [arg]: p })); if (p) addLiked([p]); },
+      (e) => { console.error("Couldn't load post", e); if (live) { setOnePosts((m) => ({ ...m, [arg]: m[arg] ?? null })); setToast(errorText(e, "load this post")); } });
+    return () => { live = false; };
+  }, [view, arg, uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A blog's posts, fetched each time it opens.
+  useEffect(() => {
+    if (view !== "user" || !supabase || !arg) return;
+    let live = true;
+    fetchUserPosts(arg, uid).then(
+      (list) => { if (!live) return; setUserPosts((m) => ({ ...m, [arg]: list })); addLiked(list); },
+      (e) => { console.error("Couldn't load posts", e); if (live) { setUserPosts((m) => ({ ...m, [arg]: m[arg] || [] })); setToast(errorText(e, "load posts")); } });
+    return () => { live = false; };
+  }, [view, arg, uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Real posts with a tag, fetched each time its page opens.
   useEffect(() => {
@@ -2461,6 +2511,13 @@ export default function App() {
     try { await navigator.clipboard.writeText(url); setToast("Link copied"); }
     catch { setToast(url); }
   };
+  // A post can be in the feed, a blog, a tag page and on its own; a delete reaches all of them.
+  const forgetPost = (id) => {
+    const list = (l) => l.filter((p) => p.id !== id);
+    const lists = (m) => Object.fromEntries(Object.entries(m).map(([k, l]) => [k, list(l)]));
+    setPosts(list); setUserPosts(lists); setTagPosts(lists);
+    setOnePosts((m) => (id in m ? { ...m, [id]: null } : m));
+  };
   // Real posts go through the API; seed and local-only posts are just removed. Returns true when deleted.
   const removePost = async (post) => {
     if (supabase && (post.remote || typeof post.id === "string")) {
@@ -2468,7 +2525,7 @@ export default function App() {
       catch (e) { console.error("Delete failed", e); setToast(errorText(e, "delete this post")); return false; }
     }
     logAction("post.delete", { post_id: post.id, format: post.format });
-    setPosts((ps) => ps.filter((x) => x.id !== post.id));
+    forgetPost(post.id);
     if (view === "post") goFeed();
     setToast("Post deleted");
     return true;
@@ -2511,10 +2568,12 @@ export default function App() {
       ? `Published · ${(bytes / 1e6).toFixed(1)} MB · optimize ${((t1 - t0) / 1000).toFixed(1)}s, upload ${((t2 - t1) / 1000).toFixed(1)}s`
       : "Published");
   };
-  const current = view === "post" ? posts.find((p) => String(p.id) === postId && p.status !== "pending_upload") || null : null;
+  // On a post page the post fetched on its own wins: it is the freshest. null there means it is gone.
+  const feedMatch = view === "post" ? posts.find((p) => String(p.id) === postId && p.status !== "pending_upload") || null : null;
+  const current = view !== "post" ? null
+    : onePosts[postId] || (onePosts[postId] === null && feedMatch?.remote ? null : feedMatch);
 
   const groups = groupByDay(posts);
-  const own = posts.filter((p) => p.mine);
   const live = posts.filter((p) => p.status !== "pending_upload");
   const handleOf = (p) => (p.mine && username ? username : p.handle);
   const entry = (p) => ({ post: p, username, canAct: authed, onGate: gate, commentCount: countOf(p),
@@ -2528,7 +2587,13 @@ export default function App() {
     ? [...live.filter((p) => !p.remote && postTags(p).includes(arg) && !tagPosts[arg].some((q) => q.id === p.id)), ...tagPosts[arg]]
         .sort((a, b) => b.createdAt - a.createdAt)
     : live.filter((p) => postTags(p).includes(arg));
-  const theirs = view === "user" ? live.filter((p) => handleOf(p) === arg) : [];
+  // A blog's real posts come from its own query; seed and just-written posts are added when they match.
+  const withLocal = (remote, match, from = live) => {
+    const local = from.filter((p) => !p.remote && match(p) && !(remote || []).some((q) => q.id === p.id));
+    return remote ? [...local, ...remote].sort((a, b) => b.createdAt - a.createdAt) : from.filter(match);
+  };
+  // Your own blog also shows your posts that are still uploading.
+  const theirs = view === "user" ? withLocal(userPosts[arg], (p) => handleOf(p) === arg, authed && arg === username ? posts : live) : [];
   const nav = { openUser, openTag };
   const blog = (ownBlog && blogDraft) || (blogHandle && blogs[blogHandle]) || DEFAULT_BLOG;
   const onBlog = Boolean(blogHandle) && !pageLoading;
@@ -2627,9 +2692,9 @@ export default function App() {
             )}
           </>
         ) : (
-          <Profile username={username} posts={own} blog={blog} entry={entry} onPreview={setBlogDraft} onSaveBlog={saveOwnBlog}
+          <Profile username={username} posts={theirs} blog={blog} entry={entry} onPreview={setBlogDraft} onSaveBlog={saveOwnBlog}
             autoplay={autoplay} setAutoplay={setAutoplay}
-            onOpen={(i) => { setStoryPosts(own); setStory(i); }} onLogout={logout} onWrite={write}
+            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onLogout={logout} onWrite={write}
             friends={friends}
             postCountOf={(h) => live.filter((p) => handleOf(p) === h).length} />
         )}
