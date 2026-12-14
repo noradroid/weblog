@@ -6,17 +6,12 @@
 alter table public.comments           enable row level security;
 alter table public.post_user_likes    enable row level security;
 alter table public.comment_user_likes enable row level security;
-alter table public.user_connections   enable row level security;
 
-revoke all on public.comments, public.post_user_likes, public.comment_user_likes, public.user_connections
-  from anon, authenticated;
-
--- user_friends is a security_invoker view over user_connections, so the follow policies apply.
-grant select on public.user_friends to anon, authenticated;
+revoke all on public.comments, public.post_user_likes, public.comment_user_likes from anon, authenticated;
 
 -- A policy on comments cannot query comments directly (Postgres reports infinite recursion),
 -- so the "parent is a live comment on the same post" check lives in a security definer helper.
-create function public.is_live_comment_on_post(p_comment_id uuid, p_post_id uuid)
+create function weblog.is_live_comment_on_post(p_comment_id uuid, p_post_id uuid)
 returns boolean
 language sql
 stable
@@ -46,7 +41,7 @@ create policy comments_insert on public.comments
     and exists (select 1 from public.posts p where p.id = comments.post_id and p.status = 'posted' and p.deleted_at is null)
     and (
       parent_comment_id is null
-      or public.is_live_comment_on_post(parent_comment_id, post_id)
+      or weblog.is_live_comment_on_post(parent_comment_id, post_id)
     )
   );
 
@@ -83,19 +78,6 @@ create policy comment_user_likes_insert on public.comment_user_likes
 create policy comment_user_likes_delete on public.comment_user_likes
   for delete to authenticated using (user_id = (select auth.uid()));
 
--- user_connections: follows are public, other relationships only visible to user A.
-grant select on public.user_connections to anon, authenticated;
-grant delete on public.user_connections to authenticated;
-grant insert (user_a_id, user_b_id, relationship) on public.user_connections to authenticated;
-
-create policy user_connections_select on public.user_connections
-  for select to anon, authenticated
-  using (relationship = 'follows' or user_a_id = (select auth.uid()));
-create policy user_connections_insert on public.user_connections
-  for insert to authenticated with check (user_a_id = (select auth.uid()));
-create policy user_connections_delete on public.user_connections
-  for delete to authenticated using (user_a_id = (select auth.uid()));
-
 -- delete_comment: owner-only soft delete. The row stays and its text is blanked.
 create function public.delete_comment(p_comment_id uuid)
 returns void
@@ -115,10 +97,9 @@ $$;
 
 -- Supabase grants execute on new functions to anon/authenticated by default.
 revoke execute on function
-  public.post_likes_count(), public.comment_likes_count(), public.comments_count(),
-  public.is_live_comment_on_post(uuid, uuid), public.delete_comment(uuid)
+  weblog.is_live_comment_on_post(uuid, uuid), public.delete_comment(uuid)
 from public, anon, authenticated;
 grant execute on function
   public.delete_comment(uuid),
-  public.is_live_comment_on_post(uuid, uuid)  -- used by the comments insert policy
+  weblog.is_live_comment_on_post(uuid, uuid)  -- used by the comments insert policy
 to authenticated;

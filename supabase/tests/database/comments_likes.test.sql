@@ -1,6 +1,6 @@
--- Likes, comments, counters, connections
+-- Likes, comments, counters
 begin;
-select plan(58);
+select plan(44);
 
 -- test helpers (rolled back with the rest of the transaction)
 create schema tests;
@@ -132,29 +132,6 @@ select tests.as_anon();
 select throws_ok($$insert into public.comments (post_id, user_id, comment) values ('10000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'x')$$, '42501', null, 'anon cannot comment');
 select tests.reset();
 select is((select comment_count from public.post_stats where post_id = '10000000-0000-0000-0000-000000000001'), 3, 'comment_count drops when a comment is deleted');
-
--- connections
-select tests.act_as('00000000-0000-0000-0000-000000000001');
-select lives_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'follows')$$, 'user can follow');
-select lives_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'blocks')$$, 'other relationship strings are accepted');
-select throws_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000001', 'follows')$$, '23514', null, 'cannot follow yourself');
-select throws_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship, created_at) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'follows', now() - interval '1 year')$$, '42501', null, 'clients cannot set created_at on connections');
-select throws_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002', 'follows')$$, '23505', null, 'duplicate follow rejected');
-select tests.act_as('00000000-0000-0000-0000-000000000002');
-select throws_ok($$insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'follows')$$, '42501', null, 'cannot create a connection as someone else');
-select is((select count(*)::int from public.user_connections), 1, 'others see follows but not private relationships');
-select lives_ok($$delete from public.user_connections$$, 'delete by another user runs without error');
-select tests.reset();
-select is((select count(*)::int from public.user_connections), 2, 'others cannot remove a connection');
-select tests.as_anon();
-select is((select count(*)::int from public.user_connections), 1, 'anon sees follows');
-select tests.act_as('00000000-0000-0000-0000-000000000001');
-select is((select count(*)::int from public.user_connections), 2, 'owner sees all own connections');
-select lives_ok($$delete from public.user_connections where relationship = 'follows'$$, 'unfollow works');
-select is((select count(*)::int from public.user_connections), 1, 'unfollow removes the row');
-select tests.reset();
-select ok((select bool_and(created_at > now() - interval '1 hour') from public.user_connections), 'connections record created_at');
-select tests.reset();
 
 select * from finish();
 rollback;

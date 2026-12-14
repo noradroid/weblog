@@ -1,6 +1,6 @@
 -- Tags on posts
 begin;
-select plan(33);
+select plan(31);
 
 -- test helpers (rolled back with the rest of the transaction)
 create schema tests;
@@ -46,42 +46,39 @@ insert into tp select 'a', id from public.posts where content like 'Learning%';
 select tests.act_as('00000000-0000-0000-0000-000000000001');
 select is((select array_agg(tag order by tag) from public.post_tags where post_id = (select id from tp where k = 'a')),
   array['rust', 'rust_lang'], 'hashtags become lowercase tags, once each, and lookalikes are ignored');
-select is((select tags from public.posts where id = (select id from tp where k = 'a')), '{}'::text[], 'hashtags do not land in the hand-added tags column');
+select hasnt_column('public', 'posts', 'tags', 'posts has no hand-added tags column');
 
--- hand-added tags
-select lives_ok($$insert into public.posts (user_id, type, status, content, tags) values
-  ('00000000-0000-0000-0000-000000000001', 'text', 'posted', 'Morning #kopi', array[' #Coffee', 'kopi', 'COFFEE'])$$,
-  'text post with hand-added tags');
+-- the same tag in several places
+select lives_ok($$insert into public.posts (user_id, type, status, title, content) values
+  ('00000000-0000-0000-0000-000000000001', 'text', 'posted', '#Coffee', 'Morning #kopi #coffee #KOPI')$$,
+  'text post with repeated hashtags');
 select tests.reset();
 insert into tp select 'b', id from public.posts where content like 'Morning%';
 select tests.act_as('00000000-0000-0000-0000-000000000001');
-select is((select tags from public.posts where id = (select id from tp where k = 'b')), array['coffee', 'kopi'], 'hand-added tags are cleaned and deduplicated');
-select is((select array_agg(tag order by tag) from public.post_tags where post_id = (select id from tp where k = 'b')), array['coffee', 'kopi'], 'hand-added and hashtag tags merge');
-select throws_ok($$insert into public.posts (user_id, type, status, content, tags) values ('00000000-0000-0000-0000-000000000001', 'text', 'posted', 'x', array['two words'])$$,
-  '22023', 'invalid tag: two words', 'a tag with a space is rejected');
-select throws_ok($$insert into public.posts (user_id, type, status, content, tags) values ('00000000-0000-0000-0000-000000000001', 'text', 'posted', 'x', array['a','b','c','d','e','f','g','h','i','j','k'])$$,
-  '22023', 'a post can have at most 10 tags', 'more than 10 hand-added tags is rejected');
+select is((select array_agg(tag order by tag) from public.post_tags where post_id = (select id from tp where k = 'b')), array['coffee', 'kopi'], 'tags are deduplicated across case and fields');
+select throws_ok($$insert into public.posts (user_id, type, status, content, tags) values ('00000000-0000-0000-0000-000000000001', 'text', 'posted', 'x', array['kopi'])$$,
+  '42703', null, 'tags cannot be added by hand');
 
 -- editing keeps post_tags in sync
-select lives_ok($$update public.posts set content = 'Morning, no hashtags now' where id = (select id from tp where k = 'b')$$, 'edit removes the hashtag');
-select is((select array_agg(tag order by tag) from public.post_tags where post_id = (select id from tp where k = 'b')), array['coffee', 'kopi'], 'a hashtag that is also hand-added stays');
-select lives_ok($$update public.posts set tags = array['tea'] where id = (select id from tp where k = 'b')$$, 'author replaces the hand-added tags');
+select lives_ok($$update public.posts set content = 'Morning, no hashtags now' where id = (select id from tp where k = 'b')$$, 'edit removes the content hashtags');
+select is((select array_agg(tag order by tag) from public.post_tags where post_id = (select id from tp where k = 'b')), array['coffee'], 'a hashtag still in the title stays');
+select lives_ok($$update public.posts set title = null, content = 'Now #tea' where id = (select id from tp where k = 'b')$$, 'edit swaps the hashtags');
 select is((select array_agg(tag order by tag) from public.post_tags where post_id = (select id from tp where k = 'b')), array['tea'], 'old tags are removed');
 select tests.reset();
 
--- at most 10 tags in total, hand-added first
-update public.posts set tags = array['first'], content = '#t1 #t2 #t3 #t4 #t5 #t6 #t7 #t8 #t9 #t10 #t11' where id = (select id from tp where k = 'a');
+-- at most 10 tags in total, title first
+update public.posts set title = '#first', content = '#t1 #t2 #t3 #t4 #t5 #t6 #t7 #t8 #t9 #t10 #t11' where id = (select id from tp where k = 'a');
 select is((select count(*)::int from public.post_tags where post_id = (select id from tp where k = 'a')), 10, 'a post keeps at most 10 tags');
 select ok((select bool_or(tag = 'first') and not bool_or(tag in ('t10', 't11')) from public.post_tags where post_id = (select id from tp where k = 'a')),
-  'hand-added tags win, then hashtags in order');
+  'title hashtags come first, then content ones in order');
 
--- media posts take tags through prepare_post, captions add hashtags
+-- media posts get tags from the caption
 select tests.as_service();
-select lives_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000002', 'photo', null, 'Rain again #monsoon', '[{"kind":"image","mime_type":"image/jpeg","size_bytes":1000}]'::jsonb, array['weather'])$$,
-  'prepare_post takes tags');
+select lives_ok($$select public.prepare_post('00000000-0000-0000-0000-000000000002', 'photo', null, 'Rain again #monsoon #weather #Monsoon', '[{"kind":"image","mime_type":"image/jpeg","size_bytes":1000}]'::jsonb)$$,
+  'prepare_post with hashtags in the caption');
 select tests.reset();
 select is((select array_agg(pt.tag order by pt.tag) from public.post_tags pt join public.posts p on p.id = pt.post_id where p.user_id = '00000000-0000-0000-0000-000000000002'),
-  array['monsoon', 'weather'], 'media post gets hand-added and caption tags');
+  array['monsoon', 'weather'], 'media post gets caption tags, once each');
 
 -- visibility follows the post
 select tests.act_as('00000000-0000-0000-0000-000000000003');
@@ -98,13 +95,13 @@ select tests.reset();
 
 -- tags in any script
 select tests.act_as('00000000-0000-0000-0000-000000000001');
-select lives_ok($$insert into public.posts (user_id, type, status, content, tags) values
-  ('00000000-0000-0000-0000-000000000001', 'text', 'posted', '早上好 #咖啡，今天 #CAFÉ #東京_2026 #हिन्दी. Stop at punctuation #über!', array['Ελλάδα', '#Straße'])$$,
+select lives_ok($$insert into public.posts (user_id, type, status, content) values
+  ('00000000-0000-0000-0000-000000000001', 'text', 'posted', '早上好 #咖啡，今天 #CAFÉ #東京_2026 #हिन्दी. Stop at punctuation #über! #Ελλάδα #Straße')$$,
   'post with tags in several scripts');
 select tests.reset();
 select is((select array_agg(tag order by tag) from public.post_tags pt join public.posts p on p.id = pt.post_id where p.content like '早上好%'),
   (select array_agg(t order by t) from unnest(array['咖啡', 'café', '東京_2026', 'हिन्दी', 'über', 'ελλάδα', 'straße']) t),
-  'non-ASCII hashtags and hand-added tags work, lowercased, stopping at punctuation');
+  'non-ASCII hashtags work, lowercased, stopping at punctuation');
 select ok(weblog.is_valid_tag(weblog.normalize_tag('Cafe' || chr(769))) and weblog.normalize_tag('Cafe' || chr(769)) = 'café', 'decomposed accents are stored as NFC');
 select ok(not weblog.is_valid_tag('a$b') and not weblog.is_valid_tag('a.b') and not weblog.is_valid_tag('a b') and not weblog.is_valid_tag('Café'),
   'symbols, punctuation, spaces and uppercase are not valid tags');
@@ -124,7 +121,7 @@ select ok(not weblog.is_valid_tag(chr(x'200D'::int) || 'a') and not weblog.is_va
   'but not at the start or end, or twice in a row');
 select is(weblog.extract_hashtags('#ab' || chr(x'200B'::int) || 'cd #x' || chr(x'3000'::int) || 'y'), array['ab', 'x'],
   'an invisible character or full-width space ends a hashtag');
-select is(weblog.normalize_tag(chr(x'3000'::int) || '#Tag' || chr(x'00A0'::int)), 'tag', 'hand-added tags are trimmed of any whitespace');
+select is(weblog.normalize_tag(chr(x'3000'::int) || '#Tag' || chr(x'00A0'::int)), 'tag', 'normalize_tag trims any whitespace');
 
 select * from finish();
 rollback;

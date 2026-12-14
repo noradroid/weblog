@@ -20,8 +20,8 @@ function toPost(row, userId) {
     title: row.title,
     body: row.content ?? "",
     caption: row.caption ?? "",
-    tags: row.tags || [],
     likes: row.stats?.like_count ?? 0,
+    comments: row.stats?.comment_count ?? 0,
     items: media.map((m) => ({
       type: m.kind,
       src: mediaUrl(m.object_key),
@@ -30,12 +30,14 @@ function toPost(row, userId) {
   };
 }
 
+const POST_COLS = "id, user_id, type, status, title, content, caption, created_at, author:user_profiles!posts_user_id_fkey(username), stats:post_stats(like_count, comment_count), post_media(kind, object_key, preview_key, sequence)";
+
 // Newest posted posts. Unfinished uploads are left out until resuming them is built.
 export async function fetchPosts(userId) {
   if (!supabase) return [];
   const { data, error } = await supabase
     .from("posts")
-    .select("id, user_id, type, status, title, content, caption, tags, created_at, author:user_profiles(username), stats:post_stats(like_count), post_media(kind, object_key, preview_key, sequence)")
+    .select(POST_COLS)
     .eq("status", "posted")
     .order("created_at", { ascending: false })
     .limit(FEED_LIMIT);
@@ -43,10 +45,23 @@ export async function fetchPosts(userId) {
   return data.map((row) => toPost(row, userId));
 }
 
-export async function createTextPost(userId, { title, body, tags }) {
+// Newest posted posts with one tag.
+export async function fetchPostsByTag(tag, userId) {
   const { data, error } = await supabase
     .from("posts")
-    .insert({ user_id: userId, type: "text", status: "posted", title, content: body, tags })
+    .select(`${POST_COLS}, post_tags!inner(tag)`)
+    .eq("post_tags.tag", tag)
+    .eq("status", "posted")
+    .order("created_at", { ascending: false })
+    .limit(FEED_LIMIT);
+  if (error) throw error;
+  return data.map((row) => toPost(row, userId));
+}
+
+export async function createTextPost(userId, { title, body }) {
+  const { data, error } = await supabase
+    .from("posts")
+    .insert({ user_id: userId, type: "text", status: "posted", title, content: body })
     .select("id, created_at")
     .single();
   if (error) throw error;

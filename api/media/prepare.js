@@ -12,16 +12,12 @@ export const POST = handle(async (request) => {
   if (!Array.isArray(body.media) || body.media.some((m) => !m || typeof m !== "object" || Array.isArray(m))) {
     throw badRequest("media must be an array of objects.");
   }
-  if (body.tags != null && (!Array.isArray(body.tags) || body.tags.some((t) => typeof t !== "string"))) {
-    throw badRequest("tags must be an array of strings.");
-  }
   const result = await rpc("prepare_post", {
     p_user_id: user.id,
     p_type: body.type,
     p_title: str(body.title, "title"),
     p_caption: str(body.caption, "caption"),
     p_media: body.media,
-    p_tags: body.tags ?? [],
   });
   try {
     const media = await Promise.all(result.media.map((row) => signItem(row)));

@@ -5,13 +5,13 @@ import {
   Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
-import { DEV_BYPASS } from "./devAuth.jsx";
 import { startMediaJob } from "./media.js";
 import { useFlag, getFlag } from "./flags.js";
 import { supabase } from "./supabase.js";
 import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
-import { fetchPosts, createTextPost, toDbType } from "./posts.js";
+import { fetchPosts, fetchPostsByTag, createTextPost, toDbType } from "./posts.js";
+import { fetchComments, addComment, editComment, deleteComment, likePost, likeComment, fetchLikedPosts, fetchTagSubs, setTagSub, fetchTagCounts } from "./social.js";
 import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, fetchBlog, saveBlog } from "./blog.js";
 import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
 
@@ -202,13 +202,6 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-li-main b{font-weight:600;font-size:16px}
 .dp-li-main span{font-size:14px;color:var(--ink3)}
 .dp-li-main:hover b{text-decoration:underline;text-underline-offset:3px}
-.dp-taginput{display:flex;flex-wrap:wrap;align-items:center;gap:var(--s2);padding-bottom:var(--s2);border-bottom:1px solid var(--rule)}
-.dp-taginput input{flex:1;min-width:9em;width:auto;font-size:15px}
-.dp-chip{display:inline-flex;align-items:center;gap:2px;font-size:14px;padding:2px 4px 2px 10px;border-radius:999px;background:var(--soft)}
-.dp-chip button{display:grid;place-items:center;width:22px;height:22px;border-radius:50%;color:var(--ink3)}
-.dp-chip button:hover{color:var(--ink);background:var(--rule)}
-.dp-hintline{font-size:13px;color:var(--ink3);margin-top:var(--s2)}
-.dp-hintline[data-err="true"]{color:var(--danger)}
 .dp-c-acts{display:flex;align-items:center;gap:var(--s4);margin-top:var(--s1)}
 .dp-c-act{display:inline-flex;align-items:center;gap:6px;min-height:32px;font-size:13px;font-weight:500;color:var(--ink3);font-variant-numeric:tabular-nums}
 .dp-c-act:hover{color:var(--ink)}
@@ -281,8 +274,8 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 /* the caret marks focus in the writing fields; a ring hugging the text reads as a box */
 .dp-in-title:focus,.dp-in-body:focus{outline:none}
 /* underlined fields show focus by darkening their line, not with a ring around the text */
-.dp .dp-taginput input:focus-visible,.dp .dp-in-cap:focus-visible,.dp .dp-handle-in input:focus-visible{outline:0}
-.dp-taginput:focus-within,.dp-in-cap:focus{border-bottom-color:var(--ink)}
+.dp .dp-in-cap:focus-visible,.dp .dp-handle-in input:focus-visible{outline:0}
+.dp-in-cap:focus{border-bottom-color:var(--ink)}
 .dp-in-cap{font-size:15px;padding-bottom:var(--s2);border-bottom:1px solid var(--rule)}
 .dp-tools{display:flex;align-items:center;gap:2px;padding-bottom:var(--s1);margin-bottom:var(--s3);border-bottom:1px solid var(--rule)}
 .dp-tools button{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink2)}
@@ -498,18 +491,18 @@ const SEED = [
     likes: 9 },
   { id: 8, mine: true, handle: "marlowe", format: "carousel", createdAt: ago(5),
     title: "Teardown, before and after",
-    caption: "Swapped the belt and cleaned the heads. The clip at the end is the first run that worked.",
+    caption: "Swapped the belt and cleaned the heads. The clip at the end is the first run that worked. #repair #tapedeck",
     items: [{ type: "image", src: pic("teardown-1") }, { type: "video", src: CLIPS[0], poster: pic("teardown-2") }],
-    tags: ["repair", "tapedeck"], likes: 67 },
+    likes: 67 },
   { id: 10, handle: "hanbit", format: "text", createdAt: ago(18), title: null,
     body: "Hot take: every feature flag should get an **expiry date** the day it is created.\n\nWe found 212 flags in prod last week. 180 of them were permanently on. #featureflags",
     likes: 44 },
   { id: 11, handle: "corvid.exposures", format: "video", createdAt: ago(32), title: null,
-    caption: "Shutter test on the rebuilt Pentax. Listen for the second curtain.", tags: ["film", "pentax"],
+    caption: "Shutter test on the rebuilt Pentax. Listen for the second curtain. #film #pentax",
     items: [{ type: "video", src: CLIPS[1], poster: pic("pentax") }],
     likes: 28 },
   { id: 7, mine: true, handle: "marlowe", format: "video", createdAt: ago(40), title: null,
-    caption: "Sprocket noise from the old projector, salvaged and looped.", tags: ["repair"],
+    caption: "Sprocket noise from the old projector, salvaged and looped. #repair",
     items: [{ type: "video", src: CLIPS[1], poster: pic("projector") }],
     likes: 31 },
   { id: 12, handle: "kopi.siudai", format: "image", createdAt: ago(70), title: null,
@@ -521,32 +514,32 @@ const SEED = [
     items: [{ type: "image", src: pic("ribbon-tin") }],
     likes: 22 },
   { id: 13, handle: "paperweight", format: "carousel", createdAt: ago(150), title: "Studio shelf, reorganised",
-    caption: "Sorted by colour this time. It will last a week.", tags: ["studio"],
+    caption: "Sorted by colour this time. It will last a week. #studio",
     items: [{ type: "image", src: pic("shelf-1") }, { type: "image", src: pic("shelf-2") }, { type: "image", src: pic("shelf-3") }, { type: "image", src: pic("shelf-4") }],
     likes: 35 },
   { id: 5, mine: true, handle: "marlowe", format: "text", createdAt: ago(190), title: "On slow mornings",
     body: "There's a particular kind of quiet that only exists before **7am**, before the first notification and before the coffee finishes. I've started *writing here first*, before anywhere else.\n\n> the blank page is the only honest editor",
     likes: 12 },
-  { id: 14, handle: "nightwire", format: "text", createdAt: ago(8 * 60), title: "One postmortem rule", tags: ["postmortem", "sre"],
-    body: "No action item without an owner and a date. That is the whole rule.\n\nOur open items went from 63 to 29 in a month.",
+  { id: 14, handle: "nightwire", format: "text", createdAt: ago(8 * 60), title: "One postmortem rule",
+    body: "No action item without an owner and a date. That is the whole rule.\n\nOur open items went from 63 to 29 in a month. #postmortem #sre",
     likes: 38 },
   { id: 15, handle: "lin.draws", format: "image", createdAt: ago(20 * 60), title: null,
-    caption: "Ink study of the shophouses on Arab Street. Two hours, one pen. #sketching", tags: ["singapore"],
+    caption: "Ink study of the shophouses on Arab Street. Two hours, one pen. #sketching #singapore",
     items: [{ type: "image", src: pic("shophouses") }],
     likes: 112 },
   { id: 4, handle: "corvid.exposures", format: "carousel", createdAt: ago(26 * 60), title: "Contact sheet, roll 12",
-    caption: "Three frames from the same negative strip.", tags: ["film"],
+    caption: "Three frames from the same negative strip. #film",
     items: [{ type: "image", src: pic("roll-1") }, { type: "image", src: pic("roll-2") }, { type: "image", src: pic("roll-3") }],
     likes: 41 },
   { id: 3, handle: "nightwire", format: "text", createdAt: ago(29 * 60), title: null,
     body: "Shipped the audit pipeline rewrite. Latency went from `340ms` to `41ms` at p99.\n\nThe fix wasn't the cache. It was removing the third write nobody remembered we needed. Notes are [here](https://example.com). #sre",
     likes: 57 },
   { id: 16, handle: "hanbit", format: "carousel", createdAt: ago(40 * 60), title: "Keyboard, finally lubed",
-    caption: "Ninety switches, one evening. Worth it.", tags: ["keyboards"],
+    caption: "Ninety switches, one evening. Worth it. #keyboards",
     items: [{ type: "image", src: pic("keyboard-1") }, { type: "image", src: pic("keyboard-2") }],
     likes: 26 },
   { id: 2, handle: "paperweight", format: "image", createdAt: ago(52 * 60), title: null,
-    caption: "Rain on the studio skylight.", tags: ["studio"],
+    caption: "Rain on the studio skylight. #studio",
     items: [{ type: "image", src: pic("skylight") }],
     likes: 19 },
   { id: 17, handle: "tidepool.notes", format: "text", createdAt: ago(75 * 60), title: null,
@@ -629,6 +622,7 @@ function relTime(ts) {
   const d = Math.round(h / 24);
   return d < 30 ? `${d}d ago` : new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short" }).format(new Date(ts));
 }
+const isUuid = (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id));
 const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 const postUrl = (id) => `${window.location.origin}/p/${id}`;
 const postIdFromPath = () => {
@@ -681,8 +675,8 @@ function routeFromPath() {
 // Tags: 1 to 30 characters of any script or _. No whitespace of any width, punctuation, $+<=>^`|~ or
 // invisible characters (zero-width space, word joiner, BOM, soft hyphen, bidi controls, Hangul
 // fillers, braille blank). Zero-width joiner and non-joiner are allowed inside, not at either end or
-// twice in a row. Stored NFC and lowercase; at most 10 per post. A post's tags are the ones its author
-// added plus every #word in its title, text or caption. Same rule as the database.
+// twice in a row. Stored NFC and lowercase; at most 10 per post. A post's tags are the #words in its
+// title, text or caption, once each, first 10 kept. Same rule as the database.
 const TAG_INVISIBLE = "\\u00AD\\u034F\\u061C\\u115F\\u1160\\u17B4\\u17B5\\u180E\\u200B\\u200E\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u206F\\u2800\\u3164\\uFEFF\\uFFA0\\uFFF9-\\uFFFB\\u{1BCA0}-\\u{1BCA3}\\u{E0000}-\\u{E007F}";
 const TAG_CH = `(?:_|[^\\s\\p{P}\\p{Cc}$+<=>^\`|~${TAG_INVISIBLE}])`;
 const TAG_RE = new RegExp(`(?<!${TAG_CH}|[&/#])#(${TAG_CH}{1,30})(?!${TAG_CH})`, "gu");
@@ -696,11 +690,7 @@ function hashtags(text) {
   for (const m of text.normalize("NFC").matchAll(TAG_RE)) { const t = normTag(m[1]); if (validTag(t) && !out.includes(t)) out.push(t); }
   return out;
 }
-const textTags = (p) => [...new Set([...hashtags(p.title), ...hashtags(p.body), ...hashtags(p.caption)])];
-const postTags = (p) => [...new Set([...(p.tags || []), ...textTags(p)])].slice(0, 10);
-// Tags not already written in the post's text, shown as the caption's last line.
-const extraTags = (p) => { const inText = textTags(p); return postTags(p).filter((t) => !inText.includes(t)); };
-const cleanTag = (raw) => { const t = normTag(raw.trim().replace(/^#+/, "").trim()); return validTag(t) ? t : null; };
+const postTags = (p) => [...new Set([...hashtags(p.title), ...hashtags(p.body), ...hashtags(p.caption)])].slice(0, 10);
 const tagPath = (t) => `/t/${encodeURIComponent(t)}`;
 
 // Who is who in the mock. Counts exclude you; followsYou decides whether a follow becomes a friendship.
@@ -1120,11 +1110,9 @@ function Thumb({ item }) {
 }
 
 // ------------------------------------------------------------------ post ----
-function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onShare, saved, onSave, onDelete, detail = false }) {
-  const [liked, setLiked] = useState(false);
+function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes, onLike, onOpen, onShare, saved, onSave, onDelete, detail = false }) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, runDelete] = useBusy();
-  const [likes, setLikes] = useState(post.likes);
   const handle = post.mine && username ? username : post.handle;
   const gate = (what) => { if (!canAct) onGate(what); return canAct; };
   const pending = post.status === "pending_upload";
@@ -1149,21 +1137,10 @@ function PostEntry({ post, username, canAct, onGate, commentCount, onOpen, onSha
       </div>
       {post.title && <h3 className="dp-title">{post.title}</h3>}
       {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
-      {(() => {
-        const caption = post.format !== "text" && post.caption;
-        const extra = extraTags(post);
-        if (!caption && !extra.length) return null;
-        return (
-          <p className="dp-caption">
-            {caption && linkTags(caption, `cap${post.id}`)}
-            {caption && extra.length > 0 && <br />}
-            {extra.map((t, i) => <React.Fragment key={t}>{i > 0 && " "}<TagLink tag={t} /></React.Fragment>)}
-          </p>
-        );
-      })()}
+      {post.format !== "text" && post.caption && <p className="dp-caption">{linkTags(post.caption, `cap${post.id}`)}</p>}
       {!pending && <div className="dp-actions">
         <button type="button" className="dp-act" aria-pressed={liked} aria-label="Like"
-          onClick={(e) => { if (gate("like posts")) { pop(e.currentTarget, liked ? "off" : "like"); logAction(liked ? "post.unlike" : "post.like", { post_id: post.id }); setLiked(!liked); setLikes(likes + (liked ? -1 : 1)); } }}>
+          onClick={(e) => { if (gate("like posts")) { pop(e.currentTarget, liked ? "off" : "like"); onLike(post); } }}>
           <span className="dp-ico"><Heart size={18} fill={liked ? "currentColor" : "none"} /></span>{likes}
         </button>
         <button type="button" className="dp-act" aria-label={`Comments, ${commentCount}`}
@@ -1210,7 +1187,11 @@ function CommentBox({ initial = "", placeholder, submitLabel = "Comment", persis
   const bar = persistent || focused || text.length > 0;
   const ok = text.trim().length > 0 && text.length <= 2000;
   const [busy, run] = useBusy();
-  const submit = () => { if (!ok) return; const t = text.trim(); run(() => { onSubmit(t); setText(""); }, 300, 550); };
+  const submit = () => {
+    if (!ok) return;
+    const t = text.trim();
+    run(async () => { try { await onSubmit(t); setText(""); } catch { /* onSubmit showed the error; keep the text */ } }, 300, 550);
+  };
   return (
     <div className="dp-cbox">
       <textarea ref={ref} rows={1} value={text} maxLength={2000} placeholder={placeholder} aria-label={placeholder || submitLabel}
@@ -1229,8 +1210,8 @@ function CommentBox({ initial = "", placeholder, submitLabel = "Comment", persis
   );
 }
 
-function Comments({ list, update, username, canAct, onGate, onSignIn }) {
-  const [liked, setLiked] = useState(() => new Set());
+// api: database calls for a real post; null for seed posts, which only change in memory.
+function Comments({ list, update, api, username, canAct, onGate, onSignIn, onError }) {
   const [replyingTo, setReplyingTo] = useState(null);
   const [editing, setEditing] = useState(null);
   const [confirming, setConfirming] = useState(null);
@@ -1238,10 +1219,34 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
   const threads = buildThreads(list);
   const live = list.filter((c) => !c.deleted).length;
   const gate = (what) => { if (!canAct) onGate(what); return canAct; };
-  const flip = (setter, id) => setter((prev) => { const n = new Set(prev); n.has(id) ? n.delete(id) : n.add(id); return n; });
-  const add = (text, parent = null) => {
-    logAction(parent ? "comment.reply" : "comment.create", { parent });
-    update((l) => [...l, { id: newId(), handle: username, mine: true, parent, text, createdAt: Date.now(), likes: 0 }]);
+  // Runs a database call; on failure shows the error and rethrows so the caller keeps its state.
+  const call = async (fn, action) => {
+    try { await fn(); } catch (e) { console.error(`Couldn't ${action}`, e); onError(e, action); throw e; }
+  };
+  const add = async (text, parent = null) => {
+    let c = { id: newId(), handle: username, mine: true, parent, text, createdAt: Date.now(), likes: 0, liked: false };
+    if (api) await call(async () => { c = await api.add(text, parent); }, parent ? "reply" : "comment");
+    logAction(parent ? "comment.reply" : "comment.create", { comment_id: c.id, parent });
+    update((l) => [...l, c]);
+  };
+  const edit = async (c, text) => {
+    if (api) await call(() => api.edit(c.id, text), "edit this comment");
+    logAction("comment.edit", { comment_id: c.id });
+    update((l) => l.map((x) => (x.id === c.id ? { ...x, text, edited: true } : x)));
+    setEditing(null);
+  };
+  const remove = async (c) => {
+    try { if (api) await call(() => api.remove(c.id), "delete this comment"); } catch { return; }
+    logAction("comment.delete", { comment_id: c.id });
+    update((l) => l.map((x) => (x.id === c.id ? { ...x, deleted: true, text: "" } : x)));
+    setConfirming(null);
+  };
+  const setLiked = (id, on) => update((l) => l.map((x) => (x.id === id && Boolean(x.liked) !== on ? { ...x, liked: on, likes: x.likes + (on ? 1 : -1) } : x)));
+  const like = (c) => {
+    const on = !c.liked;
+    logAction(on ? "comment.like" : "comment.unlike", { comment_id: c.id });
+    setLiked(c.id, on);
+    if (api) call(() => api.like(c.id, on), on ? "like this comment" : "unlike this comment").catch(() => setLiked(c.id, !on));
   };
 
   const row = (c) => {
@@ -1253,7 +1258,7 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
       );
     }
     const handle = c.mine && username ? username : c.handle;
-    const isLiked = liked.has(c.id);
+    const isLiked = Boolean(c.liked);
     return (
       <li className="dp-c" key={c.id}>
         <div className="dp-c-meta">
@@ -1262,15 +1267,15 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
         </div>
         {editing === c.id ? (
           <CommentBox persistent autoFocus initial={c.text} submitLabel="Save"
-            onSubmit={(t) => { logAction("comment.edit", { comment_id: c.id }); update((l) => l.map((x) => (x.id === c.id ? { ...x, text: t, edited: true } : x))); setEditing(null); }}
+            onSubmit={(t) => edit(c, t)}
             onCancel={() => setEditing(null)} />
         ) : (
           <>
             <p className="dp-c-text">{withMention(c.text)}</p>
             <div className="dp-c-acts">
               <button type="button" className="dp-c-act" aria-pressed={isLiked} aria-label="Like comment"
-                onClick={(e) => { if (gate("like comments")) { pop(e.currentTarget, isLiked ? "off" : "like"); logAction(isLiked ? "comment.unlike" : "comment.like", { comment_id: c.id }); flip(setLiked, c.id); } }}>
-                <span className="dp-ico"><Heart size={15} fill={isLiked ? "currentColor" : "none"} /></span>{c.likes + (isLiked ? 1 : 0)}
+                onClick={(e) => { if (gate("like comments")) { pop(e.currentTarget, isLiked ? "off" : "like"); like(c); } }}>
+                <span className="dp-ico"><Heart size={15} fill={isLiked ? "currentColor" : "none"} /></span>{c.likes}
               </button>
               <button type="button" className="dp-c-act" onClick={() => { if (gate("reply to comments")) setReplyingTo(replyingTo === c.id ? null : c.id); }}>Reply</button>
               {c.mine && canAct && <button type="button" className="dp-c-act" onClick={() => setEditing(c.id)}>Edit</button>}
@@ -1282,7 +1287,7 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
           <div className="dp-c-confirm" role="alert">
             Delete this comment?
             <button type="button" className="dp-btn-s" data-danger aria-busy={deleting}
-              onClick={() => runDelete(() => { logAction("comment.delete", { comment_id: c.id }); update((l) => l.map((x) => (x.id === c.id ? { ...x, deleted: true, text: "" } : x))); setConfirming(null); }, 300, 550)}>
+              onClick={() => runDelete(() => remove(c), 300, 550)}>
               <Busy busy={deleting}>Delete</Busy>
             </button>
             <button type="button" className="dp-btn-s" onClick={() => setConfirming(null)}>Cancel</button>
@@ -1290,7 +1295,7 @@ function Comments({ list, update, username, canAct, onGate, onSignIn }) {
         )}
         {replyingTo === c.id && (
           <CommentBox persistent autoFocus initial={`@${handle} `} submitLabel="Reply"
-            onSubmit={(t) => { add(t, c.id); setReplyingTo(null); }}
+            onSubmit={async (t) => { await add(t, c.id); setReplyingTo(null); }}
             onCancel={() => setReplyingTo(null)} />
         )}
       </li>
@@ -1434,7 +1439,6 @@ function Composer({ onClose, onPublish, quota }) {
   const [body, setBody] = useState("");
   const [caption, setCaption] = useState("");
   const [files, setFiles] = useState([]);
-  const [tags, setTags] = useState([]);
   const [preview, setPreview] = useState(false);
   const [viewing, setViewing] = useState(null); // index of the draft item open in the lightbox
   const [trimming, setTrimming] = useState(null); // id of the draft video open in the trim editor
@@ -1563,7 +1567,7 @@ function Composer({ onClose, onPublish, quota }) {
     published.current = true;
     runPublish(() => onPublish({
       id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
-      format, title: title.trim() || null, body, caption: caption.trim(), tags,
+      format, title: title.trim() || null, body, caption: caption.trim(),
       items: files.map((f) => ({ type: f.type, src: f.src, job: f.job, mute: f.mute })),
     }), 450, 800);
   }
@@ -1682,8 +1686,6 @@ function Composer({ onClose, onPublish, quota }) {
             <input className="dp-in-cap" placeholder="Caption (optional)" aria-label="Caption" value={caption} onChange={(e) => setCaption(e.target.value)} />
           )}
 
-          <TagInput tags={tags} setTags={setTags}
-            detected={textTags({ title, body: format === "text" ? body : "", caption: format === "text" ? "" : caption })} />
         </div>
       </div>
       {viewing !== null && files[viewing] && (
@@ -1693,45 +1695,6 @@ function Composer({ onClose, onPublish, quota }) {
         <TrimEditor src={trimFile.src} muted={trimFile.mute} trim={trimFile.trim}
           onDone={(t) => setTrim(trimFile, t)} onClose={() => setTrimming(null)} />
       )}
-    </div>
-  );
-}
-
-// Hand-added tags. Enter, comma or space adds one; Backspace on an empty field removes the last.
-function TagInput({ tags, setTags, detected }) {
-  const [draft, setDraft] = useState("");
-  const [err, setErr] = useState(null);
-  const total = new Set([...tags, ...detected]).size;
-  function commit() {
-    if (!draft.trim()) return;
-    const t = cleanTag(draft);
-    if (!t) { setErr("Tags can't have spaces or punctuation, and are up to 30 characters."); return; }
-    if (!tags.includes(t)) {
-      if (total >= 10) { setErr("A post can have up to 10 tags."); return; }
-      setTags([...tags, t]);
-    }
-    setDraft(""); setErr(null);
-  }
-  const fromText = detected.filter((t) => !tags.includes(t));
-  return (
-    <div>
-      <div className="dp-taginput">
-        {tags.map((t) => (
-          <span className="dp-chip" key={t}>#{t}
-            <button type="button" aria-label={`Remove #${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}><X size={13} /></button>
-          </span>
-        ))}
-        <input aria-label="Add tags" placeholder={tags.length ? "Add another" : "Add tags"} value={draft} maxLength={31}
-          onChange={(e) => { setDraft(e.target.value); setErr(null); }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === "," || e.key === " ") { e.preventDefault(); commit(); }
-            else if (e.key === "Backspace" && !draft && tags.length) setTags(tags.slice(0, -1));
-          }}
-          onBlur={commit} />
-      </div>
-      <p className="dp-hintline" data-err={!!err} role={err ? "alert" : undefined}>
-        {err || (fromText.length ? `From your text: ${fromText.map((t) => `#${t}`).join(" ")}` : "Any #word in your post becomes a tag too.")}
-      </p>
     </div>
   );
 }
@@ -1771,12 +1734,9 @@ function TagPage({ tag, posts, subscribed, onSubscribe, entry }) {
 }
 
 // The tags you subscribe to. Open one to read only its posts, or unsubscribe.
-function Topics({ subs, posts, onUnsubscribe }) {
+function Topics({ subs, count, onUnsubscribe }) {
   const nav = React.useContext(Nav);
-  const rows = [...subs].map((t) => {
-    const ps = posts.filter((p) => postTags(p).includes(t));
-    return { t, n: ps.length };
-  }).sort((a, b) => a.t.localeCompare(b.t));
+  const rows = [...subs].map((t) => ({ t, n: count(t) })).sort((a, b) => a.t.localeCompare(b.t));
   return (
     <div className="dp-row">
       <div className="dp-main">
@@ -2275,6 +2235,10 @@ export default function App() {
   const setPostId = (id) => setArg(id);
   const [following, setFollowing] = useState(() => new Set(["nightwire", "paperweight"]));
   const [subs, setSubs] = useState(() => new Set());
+  const [tagCounts, setTagCounts] = useState({});
+  const [tagPosts, setTagPosts] = useState({}); // tag -> real posts with it, newest first
+  const [likedPosts, setLikedPosts] = useState(() => new Set());
+  const [likeCounts, setLikeCounts] = useState({}); // post id -> count after your likes this session
   const [storyPosts, setStoryPosts] = useState([]);
   // Pages load once per session; going back to one you've seen is instant, as with a cached query.
   const loaded = useRef(new Set());
@@ -2345,15 +2309,60 @@ export default function App() {
 
   // Real posts from Supabase, shown alongside the seed posts.
   const uid = session?.user?.id ?? null;
+  // Likes, comments and subscriptions are written to the database only with a real session.
+  // Pretend sign-in against a hosted project has none, so there they stay in memory, like the seed posts.
+  const db = Boolean(supabase && uid && session?.access_token);
+  const addLiked = (ps) => {
+    if (!db) return;
+    fetchLikedPosts(uid, ps.map((p) => p.id)).then(
+      (ids) => setLikedPosts((prev) => new Set([...prev, ...ids])),
+      (e) => console.error("Couldn't load likes", e));
+  };
   useEffect(() => {
     let live = true;
+    setLikedPosts(new Set()); setLikeCounts({});
     fetchPosts(uid).then((remote) => {
       if (!live) return;
       const ids = new Set(remote.map((p) => p.id));
       setPosts((ps) => [...remote, ...ps.filter((p) => !p.remote && !ids.has(p.id))].sort((a, b) => b.createdAt - a.createdAt));
+      addLiked(remote);
     }, (e) => { console.error("Couldn't load posts", e); setToast(errorText(e, "load posts")); });
     return () => { live = false; };
-  }, [uid]);
+  }, [uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!db) { setSubs(new Set()); return; }
+    let live = true;
+    fetchTagSubs(uid).then((s) => { if (live) setSubs(s); }, (e) => console.error("Couldn't load subscriptions", e));
+    return () => { live = false; };
+  }, [db, uid]);
+
+  // A real post's comments, fetched each time its page opens.
+  useEffect(() => {
+    if (view !== "post" || !supabase || !isUuid(arg)) return;
+    let live = true;
+    fetchComments(arg, uid).then(
+      (list) => { if (live) setComments((m) => ({ ...m, [arg]: list })); },
+      (e) => { console.error("Couldn't load comments", e); if (live) setToast(errorText(e, "load comments")); });
+    return () => { live = false; };
+  }, [view, arg, uid]);
+
+  // Real posts with a tag, fetched each time its page opens.
+  useEffect(() => {
+    if (view !== "tag" || !supabase || !arg) return;
+    let live = true;
+    fetchPostsByTag(arg, uid).then(
+      (list) => { if (!live) return; setTagPosts((m) => ({ ...m, [arg]: list })); addLiked(list); },
+      (e) => { console.error("Couldn't load tag", e); if (live) setToast(errorText(e, "load this tag")); });
+    return () => { live = false; };
+  }, [view, arg, uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (view !== "topics" || !db || !subs.size) return;
+    let live = true;
+    fetchTagCounts([...subs]).then((c) => { if (live) setTagCounts(c); }, (e) => console.error("Couldn't load tag counts", e));
+    return () => { live = false; };
+  }, [view, db, subs]);
 
   // How many posts are left today, fetched each time the composer opens.
   useEffect(() => {
@@ -2401,14 +2410,40 @@ export default function App() {
     setFollowing((prev) => { const n = new Set(prev); was ? n.delete(h) : n.add(h); return n; });
     setToast(was ? `Unfollowed @${h}` : person(h)?.followsYou ? `You and @${h} are now friends` : `Following @${h}`);
   };
-  const toggleSub = (t) => {
+  const toggleSub = async (t) => {
     if (!authed) { gate("subscribe to tags"); return; }
     const was = subs.has(t);
+    const set = (on) => setSubs((prev) => { const n = new Set(prev); on ? n.add(t) : n.delete(t); return n; });
+    set(!was);
+    if (db) {
+      try { await setTagSub(uid, t, !was); }
+      catch (e) { console.error("Subscribe failed", e); set(was); setToast(errorText(e, was ? "unsubscribe" : "subscribe")); return; }
+    }
     logAction(was ? "tag.unsubscribe" : "tag.subscribe", { tag: t });
-    setSubs((prev) => { const n = new Set(prev); was ? n.delete(t) : n.add(t); return n; });
     setToast(was ? `Unsubscribed from #${t}` : `Subscribed to #${t}. Find it in Topics.`);
   };
-  const countOf = (id) => (comments[id] || []).filter((c) => !c.deleted).length;
+  const likesOf = (p) => likeCounts[p.id] ?? p.likes;
+  const toggleLike = async (post) => {
+    const was = likedPosts.has(post.id);
+    const set = (on) => {
+      setLikedPosts((prev) => { const n = new Set(prev); on ? n.add(post.id) : n.delete(post.id); return n; });
+      setLikeCounts((m) => ({ ...m, [post.id]: Math.max(0, (m[post.id] ?? post.likes) + (on ? 1 : -1)) }));
+    };
+    set(!was);
+    if (db && isUuid(post.id)) {
+      try { await likePost(uid, post.id, !was); }
+      catch (e) { console.error("Like failed", e); set(was); setToast(errorText(e, was ? "unlike this post" : "like this post")); return; }
+    }
+    logAction(was ? "post.unlike" : "post.like", { post_id: post.id });
+  };
+  // Loaded comments are counted directly; otherwise real posts use post_stats.
+  const countOf = (p) => (comments[p.id] ? comments[p.id].filter((c) => !c.deleted).length : p.comments ?? 0);
+  const commentApi = (postId) => (db && isUuid(postId) ? {
+    add: (text, parent) => addComment(uid, postId, text, parent),
+    edit: editComment,
+    remove: deleteComment,
+    like: (id, on) => likeComment(uid, id, on),
+  } : null);
   const toggleSave = (post) => {
     const was = saved.has(post.id);
     logAction(was ? "post.unsave" : "post.save", { post_id: post.id });
@@ -2457,7 +2492,7 @@ export default function App() {
       setToast("Uploading");
       try {
         ({ post_id: id } = await publishMediaPost({
-          type: toDbType(p.format), title: p.title, caption: p.caption || null, tags: p.tags, items: results,
+          type: toDbType(p.format), title: p.title, caption: p.caption || null, items: results,
           onProgress: ({ done, total }) => { if (total > 1) setToast(`Uploading ${done} of ${total}`); },
         }));
       } catch (e) { console.error("Upload failed", e); logAction("post.create_failed", { format: p.format, code: e.code, error: e.message }); drop(errorText(e, "publish")); return; }
@@ -2482,18 +2517,24 @@ export default function App() {
   const own = posts.filter((p) => p.mine);
   const live = posts.filter((p) => p.status !== "pending_upload");
   const handleOf = (p) => (p.mine && username ? username : p.handle);
-  const entry = (p) => ({ post: p, username, canAct: authed, onGate: gate, commentCount: countOf(p.id), onOpen: openPost,
+  const entry = (p) => ({ post: p, username, canAct: authed, onGate: gate, commentCount: countOf(p),
+    liked: likedPosts.has(p.id), likes: likesOf(p), onLike: toggleLike, onOpen: openPost,
     onShare: share, saved: saved.has(p.id), onSave: toggleSave, onDelete: removePost });
   const friends = [...following].filter((h) => person(h)?.followsYou).sort();
   const showTopics = authed && subs.size > 0;
 
+  // Seed and just-written posts match by their text; real ones come from post_tags once loaded.
+  const tagPagePosts = view !== "tag" ? [] : tagPosts[arg]
+    ? [...live.filter((p) => !p.remote && postTags(p).includes(arg) && !tagPosts[arg].some((q) => q.id === p.id)), ...tagPosts[arg]]
+        .sort((a, b) => b.createdAt - a.createdAt)
+    : live.filter((p) => postTags(p).includes(arg));
   const theirs = view === "user" ? live.filter((p) => handleOf(p) === arg) : [];
   const nav = { openUser, openTag };
   const blog = (ownBlog && blogDraft) || (blogHandle && blogs[blogHandle]) || DEFAULT_BLOG;
   const onBlog = Boolean(blogHandle) && !pageLoading;
   const saveOwnBlog = async (d) => {
     // Pretend sign-in has no real session, so the database would refuse the write: keep it in memory.
-    const stored = supabase && !DEV_BYPASS ? await saveBlog(uid, d) : { ...d, name: d.name.trim() || null, description: d.description.trim() || null };
+    const stored = db ? await saveBlog(uid, d) : { ...d, name: d.name.trim() || null, description: d.description.trim() || null };
     setBlogs((m) => ({ ...m, [username]: stored }));
     setToast("Blog saved");
   };
@@ -2531,10 +2572,12 @@ export default function App() {
               {current ? (
                 <>
                   <PostEntry detail post={current} username={username} canAct={authed} onGate={gate}
-                    commentCount={countOf(current.id)} onOpen={openPost} onShare={share}
+                    commentCount={countOf(current)} liked={likedPosts.has(current.id)} likes={likesOf(current)} onLike={toggleLike}
+                    onOpen={openPost} onShare={share}
                     saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} />
-                  <Comments list={comments[current.id] || []} update={updateComments(current.id)}
-                    username={username} canAct={authed} onGate={gate} onSignIn={goLogin} />
+                  <Comments list={comments[current.id] || []} update={updateComments(current.id)} api={commentApi(current.id)}
+                    username={username} canAct={authed} onGate={gate} onSignIn={goLogin}
+                    onError={(e, action) => setToast(errorText(e, action))} />
                 </>
               ) : (
                 <p className="dp-empty">This post isn't available. It may have been deleted.</p>
@@ -2551,10 +2594,10 @@ export default function App() {
             ) : null}
             onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} />
         ) : view === "tag" ? (
-          <TagPage tag={arg} posts={live.filter((p) => postTags(p).includes(arg))}
+          <TagPage tag={arg} posts={tagPagePosts}
             subscribed={subs.has(arg)} onSubscribe={() => toggleSub(arg)} entry={entry} />
         ) : view === "topics" && authed ? (
-          <Topics subs={subs} posts={live} onUnsubscribe={toggleSub} />
+          <Topics subs={subs} count={(t) => (tagCounts[t] ?? 0) + live.filter((p) => !p.remote && postTags(p).includes(t)).length} onUnsubscribe={toggleSub} />
         ) : view === "feed" || !authed ? (
           <>
             {guest && (
@@ -2608,7 +2651,7 @@ export default function App() {
             if (p.format === "text") {
               let saved = {};
               if (supabase) {
-                try { saved = await createTextPost(uid, { title: p.title, body: p.body, tags: p.tags }); }
+                try { saved = await createTextPost(uid, { title: p.title, body: p.body }); }
                 catch (e) { console.error("Publish failed", e); setToast(errorText(e, "publish")); return; }
               }
               logAction("post.create", { post_id: saved.id ?? p.id, format: "text" });

@@ -7,7 +7,7 @@ frontend/    React + Vite app, on mock data for now
 supabase/    config, migrations, pgTAP tests (the whole backend schema as code)
 ```
 
-Status: the database layer and the media bucket are done and tested. The upload Vercel functions (`api/`) and the browser helper (`src/upload.js`) are written. The composer is not wired to them yet, and posts, follows and comments still run on mock data.
+Status: the database layer and the media bucket are done and tested. The upload Vercel functions (`api/`) and the browser helper (`src/upload.js`) are written. Comments, comment and post likes, tag pages and tag subscriptions read and write Supabase for real posts (`src/social.js`, `src/posts.js`); seed posts keep them in memory. Follows and saves still run on mock data.
 
 ## Frontend
 
@@ -30,7 +30,6 @@ npm run build
 | Google sign-in button, handle screen | `supabase.auth.signInWithOAuth({ provider: "google" })`, then insert into `user_profiles` |
 | Composer publish (text) | insert into `posts` as `type = 'text'` |
 | Composer publish (photo / video / carousel) | Vercel functions: prepare and sign, PUT each file to storage, confirm each file, finalize (see "Upload flow") |
-| Comment add / edit / delete | insert / update `comment` / `delete_comment` RPC |
 | Save button | insert / delete on `user_saves` |
 | `postUrl(id)` | already `${origin}/p/${id}`, uses the post uuid once real |
 
@@ -44,7 +43,7 @@ npm run build
 
 ### Saves
 
-The bookmark button maps to `user_saves (user_id, post_id, save_folder_id, created_at)`. `save_folder_id` points at `save_folders (id, name, user_id, created_at, updated_at)`. There is no folder picker yet, so saves go in with no folder.
+The bookmark button maps to `user_saves (user_id, post_id, created_at)`, held in `migrations_hold/user_saves.sql`. Folders (`save_folders`, plus `user_saves.save_folder_id`) are held separately in `migrations_hold/save_folders.sql` until there is a folder picker.
 
 ## Supabase
 
@@ -53,10 +52,10 @@ Everything the database needs, as code. No dashboard clicks for the schema.
 ```
 supabase/
   config.jsonc        local config + Google sign-in + session limits
-  migrations/         deployed: profiles, blog settings, posts (media, stats, tags on posts), their RLS and functions; storage_* files for the media bucket
-  migrations_hold/    written, not deployed: social (comments, likes, follows, friends), social_policies, user_saves, tag_subscriptions
-  tests/database/     pgTAP tests for what is deployed (214 checks)
-  tests_hold/         tests for the held migrations (102 checks); outside tests/ so `supabase test db` skips them
+  migrations/         deployed: profiles, blog settings, posts (media, stats, tags on posts), comments, likes, tag subscriptions, their RLS and functions; storage_* files for the media bucket
+  migrations_hold/    written, not deployed: follows (follows, friends), user_saves, save_folders
+  tests/database/     pgTAP tests for what is deployed (305 checks)
+  tests_hold/         tests for the held migrations (57 checks); outside tests/ so `supabase test db` skips them
 ```
 
 Schemas: `public` holds the tables and the functions the API calls (`prepare_post`, `verify_media`, `delete_post`, …). `weblog` holds functions only the database calls: trigger functions, tag helpers, `add_media_item`, `confirm_media`, `finalize_post` and `app_setting_int`. `weblog` is not an API schema, so nothing outside the database can call them. New internal functions go in `weblog`.
@@ -71,6 +70,8 @@ supabase db reset        # re-run all migrations + seed
 ```
 
 SSO is off unless `VITE_SSO_ENABLED=true`. With it off, the dev server skips Google sign-in: "Continue with Google" signs you in inside the browser only, without going to Google, and sends nothing to Supabase, so it also runs without `VITE_SUPABASE_URL`. Builds fail unless it is `true`, so set `VITE_SSO_ENABLED=true` in Vercel's environment variables (Production and Preview).
+
+To test against the local database with a real session, run `npm run dev:local` (Vite mode `localdb`, settings in `.env.localdb`). Pretend sign-in then signs in as the dev user from `supabase/seed.sql`: the dev server mints its token with the local JWT secret (`/__dev/token` in `vite.config.js`, dev server and local Supabase only), so likes, comments, subscriptions, text posts and blog settings are written for real and checked by the database rules. The dev user has no profile until you pick a handle; `supabase db reset` starts it over.
 
 ### Hosted project
 
@@ -108,13 +109,13 @@ npx supabase db push --remote --yes
 
 ### Who can do what
 
-Comments, likes, follows, friends, saves and tag subscriptions below are designed and tested but held in `migrations_hold/`. To deploy them, give each file a new timestamp later than the last applied migration, in this order: `social`, `social_policies`, `user_saves`, `tag_subscriptions`; move their tests from `tests_hold/` to `tests/database/`.
+Follows, friends, saves and save folders below are designed and tested but held in `migrations_hold/` (`follows.sql`, `user_saves.sql`, `save_folders.sql`). To deploy one, give the file a new timestamp later than the last applied migration and move its tests from `tests_hold/` to `tests/database/` (`follows.test.sql` and `friends.test.sql`; `user_saves.test.sql`; `save_folders.test.sql`, which replaces `user_saves.test.sql`). `save_folders` needs `user_saves` first.
 
 
 | Caller | Allowed |
 |---|---|
 | anon | read profiles, blog settings, posted posts, media, stats, tags, comments (deleted ones are blank), follows, friends |
-| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; never changes); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private) and organise saves in folders; follow; subscribe to tags (private); set tags on own posts; `delete_post`, `delete_comment` |
+| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; never changes); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private); follow; subscribe to tags (private); `delete_post`, `delete_comment` |
 | service_role (Vercel functions) | `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post`, `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
 
 Allowed values for `type`, `status`, `kind` and `relationship` are plain text, checked in code (`prepare_post` checks type, kind and mime).
@@ -167,7 +168,7 @@ Abandoning a post that never finished uploading: `discard_pending_post` soft-del
 ### Friends and tags
 
 - **Friends** are two users who follow each other. `user_friends` is a view over `user_connections` (one row per direction, with `friends_since` = the later follow), so there is nothing to keep in sync. Unfollowing ends the friendship. Friend lists are public, like follows.
-- **Tags** on a post are the ones the author adds by hand (`posts.tags`) plus every `#word` in the title, text or caption. Triggers clean them (any script, 1 to 30 characters, letters, digits, marks, emoji and `_`; no whitespace of any width, punctuation, `$ + < = > ^ ` | ~` or invisible characters such as zero-width space, word joiner, BOM, soft hyphen, bidi controls and Hangul fillers; zero-width joiner and non-joiner only inside a tag; stored as Unicode NFC lowercase, no repeats; character rules come from the ICU collation, not the server locale) and write the result to `post_tags`, which clients can read but never write. At most 10 per post: more than 10 hand-added tags is rejected, and #words past the 10th are ignored. A `#` inside a word, after `/` (URL fragment) or in `&#` is not a tag. Media posts pass hand-added tags to `prepare_post` as `p_tags`.
+- **Tags** on a post are the `#words` in its title, text or caption. There is no way to add one by hand. Triggers clean them (any script, 1 to 30 characters, letters, digits, marks, emoji and `_`; no whitespace of any width, punctuation, `$ + < = > ^ ` | ~` or invisible characters such as zero-width space, word joiner, BOM, soft hyphen, bidi controls and Hangul fillers; zero-width joiner and non-joiner only inside a tag; stored as Unicode NFC lowercase, no repeats; character rules come from the ICU collation, not the server locale) and write the result to `post_tags`, which clients can read but never write. At most 10 per post: title first, then text or caption, in order; #words past the 10th are ignored. A `#` inside a word, after `/` (URL fragment) or in `&#` is not a tag.
 - **Tag subscriptions** live in `user_tag_subscriptions (user_id, tag, created_at)`, private to the user. Subscribing to a tag nobody has used yet is allowed.
 - A tag page is `posts` filtered by `post_tags.tag`; Topics is the user's subscriptions with a post count each.
 
@@ -199,11 +200,11 @@ There is no separate backend for plain CRUD. Supabase turns the tables into a RE
 | Action | How |
 |---|---|
 | Feed, post page, comments, stats | `select` on tables (no functions, no views) |
-| Create profile, text post, comment, like, save, folder, follow, tag subscription | `insert` on the table |
+| Create profile, text post, comment, like, save, follow, tag subscription | `insert` on the table |
 | Customise blog | upsert on `user_blog_settings` |
 | Friends list, posts with a tag | `select` on `user_friends`, `post_tags` |
-| Edit post (title/content/caption/tags), edit comment, rename folder, move a save | `update`, limited to those columns |
-| Unlike, unsave, unfollow, unsubscribe, delete folder | `delete` on the table |
+| Edit post (title/content/caption), edit comment | `update`, limited to those columns |
+| Unlike, unsave, unfollow, unsubscribe | `delete` on the table |
 | Delete post | `api/posts/delete` (Vercel, removes the files too); RPC `delete_post` also works but leaves the files for the cron |
 | Delete comment | RPC `delete_comment` (soft delete) |
 | Photo / video / carousel post, file swap, discard | service role only, via Vercel functions: `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post` |

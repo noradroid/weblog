@@ -1,5 +1,3 @@
--- Held: needs the posts migrations (is_valid_tag) first.
-
 -- Tags a user subscribes to. Private to the user.
 create table public.user_tag_subscriptions (
   user_id    uuid not null references public.user_profiles (id),

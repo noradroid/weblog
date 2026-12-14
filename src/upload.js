@@ -134,9 +134,9 @@ async function finalize(postId, rows, itemFor, signal) {
   }
 }
 
-export async function publishMediaPost({ type, title, caption, tags = [], items, onProgress, signal }) {
+export async function publishMediaPost({ type, title, caption, items, onProgress, signal }) {
   if (signal?.aborted) throw aborted();
-  const { post_id, media } = await call("media/prepare", { type, title, caption, tags, media: items.map(describe) });
+  const { post_id, media } = await call("media/prepare", { type, title, caption, media: items.map(describe) });
   const itemFor = (row) => items[row.sequence - 1];
   await uploadAll(media, itemFor, onProgress, signal);
   await finalize(post_id, media, itemFor, signal);

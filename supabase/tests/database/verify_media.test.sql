@@ -39,11 +39,11 @@ insert into public.user_profiles (id, username) values
 
 insert into tests.posts values
   ('carousel', public.prepare_post('00000000-0000-0000-0000-000000000001', 'carousel', null, null,
-    '[{"kind":"image","mime_type":"image/jpeg","size_bytes":1000},{"kind":"video","mime_type":"video/mp4","size_bytes":2000}]', '{}')),
+    '[{"kind":"image","mime_type":"image/jpeg","size_bytes":1000},{"kind":"video","mime_type":"video/mp4","size_bytes":2000}]')),
   ('late', public.prepare_post('00000000-0000-0000-0000-000000000001', 'photo', null, null,
-    '[{"kind":"image","mime_type":"image/png","size_bytes":500}]', '{}')),
+    '[{"kind":"image","mime_type":"image/png","size_bytes":500}]')),
   ('single', public.prepare_post('00000000-0000-0000-0000-000000000001', 'photo', null, null,
-    '[{"kind":"image","mime_type":"image/webp","size_bytes":700}]', '{}'));
+    '[{"kind":"image","mime_type":"image/webp","size_bytes":700}]'));
 
 create function tests.post(p_name text) returns uuid language sql as $f$
   select (result ->> 'post_id')::uuid from tests.posts where name = p_name;
