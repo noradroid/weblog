@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useReducer } from "react";
 import {
   Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
-  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause,
+  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause, MoreHorizontal,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
 import { startMediaJob } from "./media.js";
@@ -420,7 +420,8 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-over .dp-title{color:#fff;font-size:24px;margin:0 auto}
 .dp-over .dp-caption{color:rgba(255,255,255,.88);margin-top:var(--s2)}
 .dp-over .dp-hint{color:rgba(255,255,255,.6);padding:var(--s3) 0 0}
-.dp-story-h .dp-time{white-space:nowrap}
+.dp-story-h .dp-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.dp-story-h .dp-meta{overflow:hidden}
 
 /* sign in */
 .dp-auth{min-height:100vh;max-width:440px;margin:0 auto;padding:var(--s7) var(--s5);display:flex;flex-direction:column;justify-content:center;gap:var(--s6)}
@@ -462,7 +463,17 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 
 .dp-menu button[aria-checked="true"]{font-weight:600}
 .dp-mnote{padding:0 var(--s2) var(--s2);font-size:14px;color:var(--ink2)}
-.dp-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:60;background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:500}
+.dp-scrim-m{z-index:60;align-items:flex-end}
+.dp-pmenu{width:100%;max-width:420px;background:var(--bg);color:var(--ink);border-radius:var(--r-lg) var(--r-lg) 0 0;padding:var(--s2) var(--s2) calc(var(--s2) + env(safe-area-inset-bottom,0px))}
+@media (min-width:760px){.dp-scrim-m{align-items:center}.dp-pmenu{border-radius:var(--r-lg)}}
+.dp-pmenu ul{list-style:none}
+.dp-pmenu li button{display:block;width:100%;padding:var(--s3) var(--s4);border-radius:var(--r-btn);font-size:16px;text-align:left}
+.dp-pmenu li button:hover{background:var(--soft)}
+.dp-pmenu li button[data-danger]{color:var(--danger)}
+.dp-pmenu li:last-child button{color:var(--ink3)}
+.dp-pmenu-c{padding:var(--s3) var(--s3) var(--s2);font-size:15px}
+.dp-tile{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.dp-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:70;background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:500}
 @media (min-width:760px){.dp-toast{bottom:var(--s6)}}
 ` + PALETTE_CSS + EFFECTS_CSS;
 
@@ -1191,9 +1202,9 @@ function PostEditor({ post, onSave, onCancel }) {
   );
 }
 
-function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes, onLike, onOpen, onShare, saved, onSave, onDelete, onEdit, detail = false }) {
+function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes, onLike, onOpen, onShare, saved, onSave, onDelete, onEdit, detail = false, startEditing = false }) {
   const [confirming, setConfirming] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing && post.mine && canAct);
   const [deleting, runDelete] = useBusy();
   const handle = post.mine && username ? username : post.handle;
   const gate = (what) => { if (!canAct) onGate(what); return canAct; };
@@ -1869,7 +1880,13 @@ function Topics({ subs, count, onUnsubscribe }) {
 // setting; someone else's adds a Follow button when you are signed in.
 // The blog's settings (name, description, layout, palette, effect) come from user_blog_settings;
 // your own has a Customise panel that previews changes on the page before saving.
-function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BLOG, exists = true, entry, onPreview, onSaveBlog, autoplay, setAutoplay, onOpen, onLogout, onWrite, friends = [], postCountOf }) {
+// A blog grid tile: click opens the viewer, long press or right click opens the post menu.
+function Tile({ label, onOpen, onMenu, children }) {
+  const press = useLongPress(onMenu);
+  return <button type="button" className="dp-tile" aria-label={label} onClick={onOpen} {...press}>{children}</button>;
+}
+
+function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BLOG, exists = true, entry, onPreview, onSaveBlog, autoplay, setAutoplay, onOpen, onMenu, onLogout, onWrite, friends = [], postCountOf }) {
   const [tab, setTab] = useState("posts");
   const [editing, setEditing] = useState(false);
   const nav = React.useContext(Nav);
@@ -1930,14 +1947,14 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
         ) : (
           <div className="dp-grid">
             {posts.map((p, i) => (
-              <button key={p.id} type="button" className="dp-tile" aria-label={p.title || `Open post ${i + 1}`} onClick={() => onOpen(i)}>
+              <Tile key={p.id} label={p.title || `Open post ${i + 1}`} onOpen={() => onOpen(i)} onMenu={() => onMenu(p)}>
                 {p.format === "text"
                   ? <span className="dp-tile-text">{p.title || p.body.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`]|^> /gm, "")}</span>
                   : <Thumb item={p.items[0]} />}
                 {p.format === "video" || (p.format === "carousel" && p.items.length > 1) ? (
                   <span className="dp-badge">{p.format === "video" ? <Play size={16} fill="currentColor" /> : <Images size={16} />}</span>
                 ) : null}
-              </button>
+              </Tile>
             ))}
           </div>
         )}
@@ -2033,7 +2050,74 @@ const readMs = (post) => {
   return Math.min(TEXT_MS.max, Math.max(TEXT_MS.min, (words / READ_WPM) * 60000));
 };
 
-function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setAutoplay, sound, setSound }) {
+// Long press (touch) or right click (mouse) on an element. Returns props to spread on it.
+// A long press swallows the click that follows it, so the tile doesn't also open.
+const LONG_PRESS_MS = 500;
+function useLongPress(onLong) {
+  const t = useRef(null);
+  const start = useRef(null);
+  const fired = useRef(false);
+  const cancel = () => { clearTimeout(t.current); t.current = null; };
+  return {
+    onPointerDown: (e) => {
+      fired.current = false;
+      if (e.pointerType === "mouse") return; // mice use the right click below
+      start.current = { x: e.clientX, y: e.clientY };
+      cancel();
+      t.current = setTimeout(() => { fired.current = true; t.current = null; onLong(); }, LONG_PRESS_MS);
+    },
+    onPointerMove: (e) => {
+      if (t.current && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) > 10) cancel(); // scrolling
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    // Right click, and Android's own long-press event. Both open the same menu, once.
+    onContextMenu: (e) => { e.preventDefault(); cancel(); if (!fired.current) { fired.current = true; onLong(); } },
+    onClickCapture: (e) => { if (fired.current) { e.preventDefault(); e.stopPropagation(); fired.current = false; } },
+  };
+}
+
+// Actions on one post, from the viewer's ... button or a long press on a blog tile.
+function PostMenu({ post, own, onClose, onOpen, onEdit, onShare, onDelete }) {
+  const [confirming, setConfirming] = useState(false);
+  const [deleting, runDelete] = useBusy();
+  const first = useRef(null);
+  useEffect(() => { first.current && first.current.focus(); }, [confirming]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="dp-scrim dp-scrim-m" onClick={onClose}>
+      <div className="dp-pmenu" role="dialog" aria-modal="true" aria-label="Post actions" onClick={(e) => e.stopPropagation()}>
+        {confirming ? (
+          <div className="dp-pmenu-c" role="alert">
+            <p>Delete this post? This can't be undone.</p>
+            <div className="dp-confirm-btns">
+              <button ref={first} type="button" className="dp-btn-s" onClick={() => setConfirming(false)}>Cancel</button>
+              <button type="button" className="dp-btn-s" data-danger-solid aria-busy={deleting}
+                onClick={() => runDelete(async () => { if (await onDelete(post)) onClose(); })}>
+                <Busy busy={deleting}>Delete</Busy>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <ul>
+            <li><button ref={first} type="button" onClick={() => onOpen(post.id)}>Open post</button></li>
+            <li><button type="button" onClick={() => { onClose(); onShare(post); }}>Share</button></li>
+            {own && <li><button type="button" onClick={() => onEdit(post.id)}>Edit</button></li>}
+            {own && <li><button type="button" data-danger onClick={() => setConfirming(true)}>Delete</button></li>}
+            <li><button type="button" onClick={onClose}>Cancel</button></li>
+          </ul>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// paused: the post menu is open over the viewer, so nothing advances and keys are left to the menu.
+function StoryViewer({ posts, index, setIndex, onClose, onMenu, paused, username, autoplay, setAutoplay, sound, setSound }) {
   const post = posts[index];
   const carousel = post.format === "carousel" && post.items.length > 1;
   const isText = post.format === "text";
@@ -2051,7 +2135,7 @@ function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setA
   const advance = () => (carousel && slide < post.items.length - 1 ? setSlide(slide + 1) : older());
 
   // How long the current post or slide stays up, or null while a video plays to its end.
-  const ms = !autoplay ? null : isText ? readMs(post) : item?.type === "video" ? (videoPlaying ? null : VIDEO_IDLE_MS) : IMAGE_MS;
+  const ms = !autoplay || paused ? null : isText ? readMs(post) : item?.type === "video" ? (videoPlaying ? null : VIDEO_IDLE_MS) : IMAGE_MS;
   useEffect(() => {
     if (ms == null) return;
     const t = setTimeout(advance, ms);
@@ -2061,6 +2145,7 @@ function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setA
 
   useEffect(() => {
     const onKey = (e) => {
+      if (paused) return;
       if (e.key === "ArrowLeft") newer();
       else if (e.key === "ArrowRight") older();
       else if (e.key === "Escape") onClose();
@@ -2092,6 +2177,7 @@ function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setA
           {sound ? <Volume2 size={19} /> : <VolumeX size={19} />}
         </button>
         <button type="button" className="dp-quiet" onClick={() => setAutoplay(!autoplay)}>Autoplay {autoplay ? "on" : "off"}</button>
+        <button type="button" className="dp-icon" aria-label="Post actions" aria-haspopup="dialog" onClick={() => onMenu(post)}><MoreHorizontal size={20} /></button>
       </div>
       </div>
 
@@ -2109,13 +2195,7 @@ function StoryViewer({ posts, index, setIndex, onClose, username, autoplay, setA
         {!isText && (
           <div className="dp-over">
             {post.title && <h3 className="dp-title">{post.title}</h3>}
-            {(post.caption || extraTags(post).length > 0) && (
-              <p className="dp-caption">
-                {post.caption}
-                {post.caption && extraTags(post).length > 0 && <br />}
-                {extraTags(post).map((t) => `#${t}`).join(" ")}
-              </p>
-            )}
+            {post.caption && <p className="dp-caption">{post.caption}</p>}
             <p className="dp-hint">{hint}</p>
           </div>
         )}
@@ -2348,6 +2428,9 @@ export default function App() {
   const [gateMsg, setGateMsg] = useState(null);
   const [saved, setSaved] = useState(() => new Set());
   const [story, setStory] = useState(null);
+  const [menuPost, setMenuPost] = useState(null); // the post whose action menu is open
+  const [editOnOpen, setEditOnOpen] = useState(null); // post id to open straight into Edit
+  useEffect(() => { if (view !== "post") setEditOnOpen(null); }, [view]);
   const [autoplay, setAutoplay] = useState(true);
   const [sound, setSound] = useState(false);
   const [composing, setComposing] = useState(false);
@@ -2512,7 +2595,8 @@ export default function App() {
   const logout = () => { signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const goProfile = () => { setStory(null); setArg(username); setView("user"); pushPath(`/u/${username}`); window.scrollTo(0, 0); };
-  const openPost = (id) => { setPostId(String(id)); setView("post"); pushPath(`/p/${id}`); window.scrollTo(0, 0); };
+  const openPost = (id, { edit = false } = {}) => { setEditOnOpen(edit ? String(id) : null); setPostId(String(id)); setView("post"); pushPath(`/p/${id}`); window.scrollTo(0, 0); };
+  const menuGo = (id, opts) => { setMenuPost(null); setStory(null); openPost(id, opts); };
   const openUser = (h) => {
     if (authed && h === username) { goProfile(); return; }
     setStory(null); setArg(h); setView("user"); pushPath(`/u/${h}`); window.scrollTo(0, 0);
@@ -2718,7 +2802,7 @@ export default function App() {
               <button type="button" className="dp-back" onClick={goFeed}><ArrowLeft size={16} />Feed</button>
               {current ? (
                 <>
-                  <PostEntry detail post={current} username={username} canAct={authed} onGate={gate}
+                  <PostEntry key={current.id} detail startEditing={editOnOpen === String(current.id)} post={current} username={username} canAct={authed} onGate={gate}
                     commentCount={countOf(current)} liked={likedPosts.has(current.id)} likes={likesOf(current)} onLike={toggleLike}
                     onOpen={openPost} onShare={share}
                     saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} onEdit={editPost} />
@@ -2739,7 +2823,7 @@ export default function App() {
                 {following.has(arg) ? "Following" : person(arg).followsYou ? "Follow back" : "Follow"}
               </button>
             ) : null}
-            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} />
+            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onMenu={setMenuPost} />
         ) : view === "tag" ? (
           <TagPage tag={arg} posts={tagPagePosts}
             subscribed={subs.has(arg)} onSubscribe={() => toggleSub(arg)} entry={entry} />
@@ -2776,7 +2860,7 @@ export default function App() {
         ) : (
           <Profile username={username} posts={theirs} blog={blog} entry={entry} onPreview={setBlogDraft} onSaveBlog={saveOwnBlog}
             autoplay={autoplay} setAutoplay={setAutoplay}
-            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onLogout={logout} onWrite={write}
+            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onMenu={setMenuPost} onLogout={logout} onWrite={write}
             friends={friends}
             postCountOf={(h) => live.filter((p) => handleOf(p) === h).length} />
         )}
@@ -2817,7 +2901,13 @@ export default function App() {
       )}
       {story !== null && storyPosts[story] && (
         <StoryViewer posts={storyPosts} index={story} setIndex={setStory} onClose={() => setStory(null)}
+          onMenu={setMenuPost} paused={menuPost !== null}
           username={handleOf(storyPosts[story])} autoplay={autoplay} setAutoplay={setAutoplay} sound={sound} setSound={setSound} />
+      )}
+      {menuPost && (
+        <PostMenu post={menuPost} own={authed && menuPost.mine} onClose={() => setMenuPost(null)}
+          onOpen={(id) => menuGo(id)} onEdit={(id) => menuGo(id, { edit: true })} onShare={share}
+          onDelete={async (p) => { const ok = await removePost(p); if (ok) setStory(null); return ok; }} />
       )}
       {gateMsg && <GateDialog action={gateMsg} onSignIn={goLogin} onClose={() => setGateMsg(null)} />}
       {toast && <div className="dp-toast" role="status">{toast}</div>}
