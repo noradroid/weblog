@@ -20,18 +20,19 @@ npm run dev
 npm run build
 ```
 
-`vercel.json` rewrites every path to `index.html` so share links like `/p/<id>` open the post page on a fresh load.
+`vercel.json` rewrites every path to `index.html` so share links like `/u/<handle>/<id>` open the post page on a fresh load. Only the id finds the post: `/p/<id>` and links with an old handle still work, and the address is corrected to the current handle once the post loads.
 
 ### What is mocked
 
 | In `App.jsx` | Replace with |
 |---|---|
-| `SEED`, `SEED_COMMENTS` | Supabase reads: posts joined with `post_media` and `post_stats`; comments for the post |
-| Google sign-in button, handle screen | `supabase.auth.signInWithOAuth({ provider: "google" })`, then insert into `user_profiles` |
-| Composer publish (text) | insert into `posts` as `type = 'text'` |
-| Composer publish (photo / video / carousel) | Vercel functions: prepare and sign, PUT each file to storage, confirm each file, finalize (see "Upload flow") |
+| `SEED`, `SEED_COMMENTS` | nothing: sample content shown next to real posts while the `show_seed_content` flag is on |
 | Save button | insert / delete on `user_saves` |
-| `postUrl(id)` | already `${origin}/p/${id}`, uses the post uuid once real |
+| Follow button, friends list | `follows.sql` (held) |
+
+### Drafts
+
+The composer saves what you write as a draft, as you go and when it closes. Drafts stay in this browser (`src/drafts.js`, IndexedDB, files included), separately for each account. Publishing removes the draft; a media post keeps its draft until the upload finishes.
 
 ### Comments
 
@@ -39,7 +40,7 @@ npm run build
 
 ### Blogs
 
-`/u/<username>` is a user's blog; My Blog in the nav opens your own. The owner's Customise button sets the blog name, description, layout (grid or feed), colour and animation, and every visitor sees the result. The colour defaults to Mist green; light or dark is up to the visitor. Animations (`src/effects.jsx`) are CSS only, play behind the posts, and are hidden for visitors whose system asks for reduced motion. These are real Supabase reads and writes (`src/blog.js`) on `user_blog_settings`, one optional row per user, where no row means defaults. A new customisation option is a new column there. Posts, follows and friends on the page are still mocked.
+`/u/<username>` is a user's blog; Profile in the nav opens your own. The owner's Customise button sets the blog name, description, layout (grid or feed), colour and animation, and every visitor sees the result. The colour defaults to Mist green; light or dark is up to the visitor. Animations (`src/effects.jsx`) are CSS only, play behind the posts, and are hidden for visitors whose system asks for reduced motion. These are real Supabase reads and writes (`src/blog.js`) on `user_blog_settings`, one optional row per user, where no row means defaults. A new customisation option is a new column there. Follows and friends on the page are still mocked.
 
 ### Saves
 
@@ -52,9 +53,9 @@ Everything the database needs, as code. No dashboard clicks for the schema.
 ```
 supabase/
   config.jsonc        local config + Google sign-in + session limits
-  migrations/         deployed: profiles, blog settings, posts (media, stats, tags on posts), comments, likes, tag subscriptions, their RLS and functions; storage_* files for the media bucket
+  migrations/         deployed: profiles (with username changes), blog settings, posts (media, stats, tags on posts), comments, likes, tag subscriptions, their RLS and functions; storage_* files for the media bucket
   migrations_hold/    written, not deployed: follows (follows, friends), user_saves, save_folders
-  tests/database/     pgTAP tests for what is deployed (305 checks)
+  tests/database/     pgTAP tests for what is deployed (315 checks)
   tests_hold/         tests for the held migrations (57 checks); outside tests/ so `supabase test db` skips them
 ```
 
@@ -109,13 +110,13 @@ npx supabase db push --remote --yes
 
 ### Who can do what
 
-Follows, friends, saves and save folders below are designed and tested but held in `migrations_hold/` (`follows.sql`, `user_saves.sql`, `save_folders.sql`). To deploy one, give the file a new timestamp later than the last applied migration and move its tests from `tests_hold/` to `tests/database/` (`follows.test.sql` and `friends.test.sql`; `user_saves.test.sql`; `save_folders.test.sql`, which replaces `user_saves.test.sql`). `save_folders` needs `user_saves` first.
+Follows, friends, saves and save folders below are designed and tested but held in `migrations_hold/` (`follows.sql`, `user_saves.sql`, `save_folders.sql`). To deploy one, give the file a new timestamp later than the last applied migration and move its tests from `tests_hold/` to `tests/database/` (`follows.test.sql` and `friends.test.sql`; `user_saves.test.sql`; `save_folders.test.sql`, which replaces `user_saves.test.sql`). `save_folders` needs `user_saves` first. Apply migrations before deploying a frontend that uses them: the app reads `user_profiles.username_changed_at` at sign-in, for example.
 
 
 | Caller | Allowed |
 |---|---|
 | anon | read profiles, blog settings, posted posts, media, stats, tags, comments (deleted ones are blank), follows, friends |
-| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; never changes); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private); follow; subscribe to tags (private); `delete_post`, `delete_comment` |
+| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; change it at most once every 14 days, `weblog.username_change_days`, refused with `PT429` sooner); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private); follow; subscribe to tags (private); `delete_post`, `delete_comment` |
 | service_role (Vercel functions) | `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post`, `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
 
 Allowed values for `type`, `status`, `kind` and `relationship` are plain text, checked in code (`prepare_post` checks type, kind and mime).
@@ -144,6 +145,7 @@ Each limit is set per environment in two places that must match: a Vercel env va
 | Media files per day | 40 | (none, the database only) | `weblog.daily_upload_limit` |
 | Max photo size | 10 MB | `VITE_MAX_IMAGE_MB` | `weblog.max_image_mb` |
 | Max video size | 50 MB | `VITE_MAX_VIDEO_MB` | `weblog.max_video_mb` |
+| Days between handle changes | 14 | (none, `HANDLE_CHANGE_DAYS` in `App.jsx`) | `weblog.username_change_days` |
 
 Set a database setting (read by `weblog.app_setting_int`) in the SQL editor: `alter database postgres set weblog.daily_post_limit = '4';`. New connections use it. `VITE_*` values are built into the app, so changing one needs a redeploy.
 
@@ -180,7 +182,7 @@ Errors are raised with PostgREST's custom `PTxxx` SQLSTATEs, so the HTTP status 
 |---|---|---|
 | `PT404` | 404 | post, comment or media not found (or not yours) |
 | `PT409` | 409 | media not uploaded, so the post or edit cannot be published yet |
-| `PT429` | 429 | daily post or upload limit reached |
+| `PT429` | 429 | daily post or upload limit reached, or handle changed too recently |
 | `42501` | 401 / 403 | RLS or grant denied |
 | `22023` | 400 | invalid type, kind, mime or size |
 

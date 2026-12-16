@@ -24,7 +24,7 @@ export function DevAuthProvider(props) {
 
 async function fetchProfile(session) {
   if (!session) return null;
-  const { data, error } = await supabase.from("user_profiles").select("id, username").eq("id", session.user.id).maybeSingle();
+  const { data, error } = await supabase.from("user_profiles").select("id, username, username_changed_at").eq("id", session.user.id).maybeSingle();
   if (error) throw error;
   return data ?? null;
 }
@@ -90,6 +90,13 @@ function LocalDevAuth({ Context, children }) {
       if (error) throw error;
       return !!data;
     },
+    changeUsername: async (username) => {
+      const { data, error } = await supabase.from("user_profiles").update({ username })
+        .eq("id", session.user.id).select("id, username, username_changed_at").single();
+      if (error) return error;
+      setProfile(data);
+      return null;
+    },
     createProfile: async (username) => {
       const { error } = await supabase.from("user_profiles").insert({ id: session.user.id, username });
       if (error) return error;
@@ -110,7 +117,7 @@ function MemoryDevAuth({ Context, children }) {
   const update = (patch) => setState((prev) => { const next = { ...prev, ...patch }; save(next); return next; });
 
   const session = state.signedIn ? { user: { id: state.userId, email: "dev@localhost", user_metadata: { name: "dev" } } } : null;
-  const profile = state.signedIn && state.username ? { id: state.userId, username: state.username } : null;
+  const profile = state.signedIn && state.username ? { id: state.userId, username: state.username, username_changed_at: state.usernameChangedAt || null } : null;
 
   const value = {
     session,
@@ -127,6 +134,7 @@ function MemoryDevAuth({ Context, children }) {
       return !!data;
     },
     createProfile: async (username) => { update({ username }); return null; },
+    changeUsername: async (username) => { update({ username, usernameChangedAt: new Date().toISOString() }); return null; },
   };
 
   return <Context.Provider value={value}>{children}</Context.Provider>;

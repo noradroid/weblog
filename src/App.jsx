@@ -11,6 +11,7 @@ import { supabase } from "./supabase.js";
 import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
 import { fetchPosts, fetchPostsByTag, fetchUserPosts, fetchPost, updatePost, createTextPost, toDbType } from "./posts.js";
+import { listDrafts, putDraft, deleteDraft, newDraftId } from "./drafts.js";
 import { fetchComments, addComment, editComment, deleteComment, likePost, likeComment, fetchLikedPosts, fetchTagSubs, setTagSub, fetchTagCounts } from "./social.js";
 import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, fetchBlog, saveBlog } from "./blog.js";
 import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
@@ -122,11 +123,12 @@ const CSS = `
 .dp-time{font-size:14px;color:var(--ink3);font-variant-numeric:tabular-nums}
 .dp-title{margin-top:8px;font-family:var(--display);font-size:var(--title);line-height:1.18;font-weight:600;letter-spacing:-0.015em;text-wrap:balance}
 .dp-prose{margin-top:8px;font-family:var(--serif);font-size:var(--prose);line-height:1.62;max-width:34em}
-.dp-prose p,.dp-prose ul,.dp-prose blockquote{margin:0 0 .9em}
+.dp-prose p,.dp-prose ul,.dp-prose ol,.dp-prose blockquote{margin:0 0 .9em}
+.dp-prose ol{list-style:decimal;padding-left:1.5em}
 .dp-prose>:last-child{margin-bottom:0}
 .dp-prose ul{padding-left:1.25em}
 .dp-prose h4{font-size:1.1em;font-weight:600;margin:0 0 .5em}
-.dp-prose a{color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
+.dp-prose a,.dp-url{color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;overflow-wrap:anywhere}
 .dp-prose blockquote{padding-left:16px;border-left:2px solid var(--ink3);color:var(--ink2);font-style:italic}
 .dp-prose code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.8em;background:var(--soft);padding:.12em .38em;border-radius:3px}
 .dp-caption{margin-top:var(--s3);font-size:15px;color:var(--ink2);max-width:36em}
@@ -201,6 +203,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-li{display:flex;align-items:center;gap:var(--s3);border-bottom:1px solid var(--rule)}
 .dp-li-main{flex:1;min-width:0;display:grid;gap:2px;padding:var(--s3) 0;text-align:left}
 .dp-li-main b{font-weight:600;font-size:16px}
+.dp-li-main :is(b,span){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dp-li-main span{font-size:14px;color:var(--ink3)}
 .dp-li-main:hover b{text-decoration:underline;text-underline-offset:3px}
 .dp-c-acts{display:flex;align-items:center;gap:var(--s4);margin-top:var(--s1)}
@@ -215,6 +218,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-edit :is(input,textarea):focus{border-bottom-color:var(--ink)}
 .dp .dp-edit :is(input,textarea):focus-visible{outline:0}
 .dp-edit textarea{display:block;resize:none;overflow:hidden}
+.dp-edit .dp-tools{margin-bottom:0}
 .dp-edit-title{font-family:var(--display);font-size:var(--title);line-height:1.18;font-weight:600;letter-spacing:-0.015em}
 .dp-edit-body{font-family:var(--serif);font-size:var(--prose);line-height:1.62}
 .dp-edit-cap{font-size:15px}
@@ -290,6 +294,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-tools{display:flex;align-items:center;gap:2px;padding-bottom:var(--s1);margin-bottom:var(--s3);border-bottom:1px solid var(--rule)}
 .dp-tools button{width:36px;height:36px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink2)}
 .dp-tools button:hover{background:var(--soft);color:var(--ink)}
+.dp-tools button:disabled{opacity:.35;background:none}
 .dp-grow{flex:1}
 .dp-modes{flex:none;display:flex;gap:var(--s4);font-size:14px}
 .dp-tools > button:first-child{margin-left:-9px}
@@ -436,6 +441,11 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-handle-in:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"],[data-state="unchecked"],[data-state="unsaved"]){border-bottom-color:var(--danger)}
 .dp-handle-in span{color:var(--ink3)}
 .dp-status{font-size:14px;color:var(--ink3);min-height:21px}
+.dp-handle-row{display:flex;align-items:baseline;gap:var(--s4);font-size:16px}
+.dp-handle-ed{display:grid;gap:var(--s2)}
+.dp-blog-ed .dp-handle-in{font-size:20px;border-bottom-width:1px;padding:var(--s1) 0}
+.dp-blog-ed .dp-handle-in input{border:0;padding:0;font-size:inherit}
+.dp-handle-note{font-size:14px;color:var(--ink2);max-width:36em}
 .dp-status:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"],[data-state="unchecked"],[data-state="unsaved"]){color:var(--danger)}
 .dp-auth .dp-primary{height:50px;border-radius:var(--r-btn);font-size:16px}
 
@@ -463,6 +473,8 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 
 .dp-menu button[aria-checked="true"]{font-weight:600}
 .dp-mnote{padding:0 var(--s2) var(--s2);font-size:14px;color:var(--ink2)}
+.dp-sheet-note{font-size:14px;color:var(--ink3)}
+.dp-drafts-h{display:flex}
 .dp-scrim-m{z-index:60;align-items:flex-end}
 .dp-pmenu{width:100%;max-width:420px;background:var(--bg);color:var(--ink);border-radius:var(--r-lg) var(--r-lg) 0 0;padding:var(--s2) var(--s2) calc(var(--s2) + env(safe-area-inset-bottom,0px))}
 @media (min-width:760px){.dp-scrim-m{align-items:center}.dp-pmenu{border-radius:var(--r-lg)}}
@@ -652,12 +664,20 @@ function relTime(ts) {
 }
 const isUuid = (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id));
 const newId = () => `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-const postUrl = (id) => `${window.location.origin}/p/${id}`;
-const postIdFromPath = () => {
-  const m = /^\/p\/([^/]+)\/?$/.exec(window.location.pathname);
-  return m ? m[1] : null;
+// A post's address is /u/<handle>/<id>. Only the id finds the post, so /p/<id> and links with an
+// old handle still open it, and the address is corrected once the post loads.
+const postPath = (handle, id) => (handle ? `/u/${handle}/${id}` : `/p/${id}`);
+const postUrl = (handle, id) => `${window.location.origin}${postPath(handle, id)}`;
+// Each history entry made here carries its depth in the app (idx) and, once you leave it, where you
+// had scrolled to, so Back can go to the page you came from and land where you were.
+const pushPath = (path) => {
+  try {
+    const st = window.history.state || {};
+    window.history.replaceState({ ...st, scroll: window.scrollY }, "");
+    window.history.pushState({ idx: (st.idx ?? 0) + 1 }, "", path);
+  } catch { /* sandboxed preview */ }
 };
-const pushPath = (path) => { try { window.history.pushState({}, "", path); } catch { /* sandboxed preview */ } };
+const canGoBack = () => (window.history.state?.idx ?? 0) > 0;
 // The spinner fades in after 120ms, so a fast answer never flashes it.
 function Spinner({ label }) {
   return (
@@ -687,11 +707,12 @@ function pop(el, kind) {
   el.setAttribute("data-pop", kind);
 }
 
-// /p/:id post, /u/:handle profile, /t/:tag tag page, /topics subscribed tags
+// /u/:handle/:id and /p/:id post, /u/:handle profile, /t/:tag tag page, /topics subscribed tags
 function routeFromPath() {
   const p = window.location.pathname;
   let m;
   if ((m = /^\/p\/([^/]+)\/?$/.exec(p))) return { view: "post", arg: m[1] };
+  if ((m = /^\/u\/[a-z0-9._]{3,30}\/([^/]+)\/?$/.exec(p))) return { view: "post", arg: m[1] };
   if ((m = /^\/u\/([a-z0-9._]{3,30})\/?$/.exec(p))) return { view: "user", arg: m[1] };
   if ((m = /^\/t\/([^/]+)\/?$/.exec(p))) { try { return { view: "tag", arg: normTag(decodeURIComponent(m[1])) }; } catch { /* bad escape */ } }
   if (/^\/topics\/?$/.test(p)) return { view: "topics", arg: null };
@@ -836,8 +857,35 @@ function MentionLink({ handle, children }) {
 }
 // @handles as written: not after a letter, digit, dot, @ or / (so emails and URLs stay plain text).
 const MENTION_RE = /(?<![\p{L}\p{N}_.@/])@([a-z0-9._]{3,30})(?![a-z0-9_])/giu;
-// Plain text with every @handle and #word turned into a link.
+// Bare web addresses: http(s)://… or www.…, without trailing punctuation that ends the sentence.
+// A closing bracket stays when the address opened one, as in Wikipedia links.
+const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+function trimUrl(u) {
+  let out = u.replace(/[.,;:!?'"*]+$/, "");
+  while (/[)\]]$/.test(out) && (out.split(/[([]/).length - 1) < (out.split(/[)\]]/).length - 1)) out = out.slice(0, -1).replace(/[.,;:!?'"*]+$/, "");
+  return out;
+}
+// Plain text with every web address, @handle and #word turned into a link.
 function linkText(text, base = "x") {
+  if (!text) return text;
+  const out = [];
+  let last = 0, i = 0;
+  for (const m of text.matchAll(URL_RE)) {
+    const url = trimUrl(m[0]);
+    if (!url.includes(".") || /^www\.$/i.test(url) || m.index < last) continue;
+    // Markdown's <https://…> form: the angle brackets aren't shown.
+    const angled = text[m.index - 1] === "<" && text[m.index + url.length] === ">" && m.index - 1 >= last;
+    const start = angled ? m.index - 1 : m.index;
+    if (start > last) out.push(...[].concat(linkHandles(text.slice(last, start), `${base}-u${i}`)));
+    const href = /^www\./i.test(url) ? `https://${url}` : url;
+    out.push(<a key={`${base}-url${i++}`} className="dp-url" href={href} target="_blank" rel="noreferrer noopener">{url}</a>);
+    last = m.index + url.length + (angled ? 1 : 0);
+  }
+  if (last < text.length) out.push(...[].concat(linkHandles(text.slice(last), `${base}-u${i}`)));
+  return out;
+}
+// Plain text with every @handle and #word turned into a link.
+function linkHandles(text, base) {
   if (!text) return text;
   const out = [];
   let last = 0, i = 0;
@@ -855,17 +903,17 @@ function linkText(text, base = "x") {
 
 function inline(text, base) {
   const out = [];
-  const re = /(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\([^)\s]+\))/g;
+  const re = /(\*\*(?:[^*]|\*[^*]+\*)+\*\*|\*[^*]+\*|`[^`]+`|\[[^\]]+\]\((?:[^()\s]|\([^()\s]*\))+\))/g;
   let last = 0, m, i = 0;
   while ((m = re.exec(text))) {
     if (m.index > last) out.push(...[].concat(linkText(text.slice(last, m.index), `${base}-h${i}`)));
     const t = m[0];
     const k = `${base}-${i++}`;
-    if (t.startsWith("**")) out.push(<strong key={k}>{t.slice(2, -2)}</strong>);
-    else if (t.startsWith("*")) out.push(<em key={k}>{t.slice(1, -1)}</em>);
+    if (t.startsWith("**")) out.push(<strong key={k}>{inline(t.slice(2, -2), k)}</strong>);
+    else if (t.startsWith("*")) out.push(<em key={k}>{inline(t.slice(1, -1), k)}</em>);
     else if (t.startsWith("`")) out.push(<code key={k}>{t.slice(1, -1)}</code>);
     else {
-      const mm = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(t);
+      const mm = /^\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)$/.exec(t);
       const href = /^https?:\/\//.test(mm[2]) ? mm[2] : "#";
       out.push(<a key={k} href={href} target="_blank" rel="noreferrer noopener">{mm[1]}</a>);
     }
@@ -874,6 +922,14 @@ function inline(text, base) {
   if (last < text.length) out.push(...[].concat(linkText(text.slice(last), `${base}-h${i}`)));
   return out;
 }
+
+// Markdown as plain text, for one- or two-line previews (profile tiles, draft names).
+const plainText = (md) => (md || "")
+  .replace(/^(?:#{1,3}|>|[-*]|\d{1,3}[.)])[ \t]+/gm, "")
+  .replace(/\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)/g, "$1")
+  .replace(/<((?:https?:\/\/|www\.)[^\s<>]+)>/gi, "$1")
+  .replace(/`([^`]*)`/g, "$1")
+  .replace(/\*\*|\*/g, "");
 
 function Markdown({ source }) {
   const blocks = source.trim().split(/\n{2,}/);
@@ -886,6 +942,11 @@ function Markdown({ source }) {
         }
         if (lines.every((l) => /^[-*] /.test(l))) {
           return <ul key={i}>{lines.map((l, j) => <li key={j}>{inline(l.slice(2), `${i}-${j}`)}</li>)}</ul>;
+        }
+        // A numbered list starts at 1 or has more than one line, so "2026. What a year." stays a sentence.
+        const first = parseInt(lines[0], 10);
+        if (lines.every((l) => /^\d{1,3}[.)] /.test(l)) && (first === 1 || lines.length > 1)) {
+          return <ol key={i} start={first !== 1 ? first : undefined}>{lines.map((l, j) => <li key={j}>{inline(l.replace(/^\d{1,3}[.)] /, ""), `${i}-${j}`)}</li>)}</ol>;
         }
         if (/^#{1,3} /.test(b)) return <h4 key={i}>{inline(b.replace(/^#{1,3} /, ""), i)}</h4>;
         return (
@@ -1159,12 +1220,47 @@ function Thumb({ item }) {
 }
 
 // ------------------------------------------------------------------ post ----
+// The Markdown toolbar for a post's text box (composer and post editor), with Write / Preview.
+function MarkdownTools({ taRef, value, setValue, preview, setPreview }) {
+  function wrap(before, after = before, ph = "text") {
+    const el = taRef.current;
+    if (!el) return;
+    const s = el.selectionStart, e = el.selectionEnd;
+    const sel = value.slice(s, e) || ph;
+    setValue(value.slice(0, s) + before + sel + after + value.slice(e));
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + before.length, s + before.length + sel.length); });
+  }
+  function quote() {
+    const el = taRef.current;
+    if (!el) return;
+    const s = el.selectionStart;
+    const ls = s === 0 ? 0 : value.lastIndexOf("\n", s - 1) + 1;
+    setValue(value.slice(0, ls) + "> " + value.slice(ls));
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + 2, s + 2); });
+  }
+  return (
+    <div className="dp-tools">
+      <button type="button" aria-label="Bold" disabled={preview} onClick={() => wrap("**")}><Bold size={17} /></button>
+      <button type="button" aria-label="Italic" disabled={preview} onClick={() => wrap("*")}><Italic size={17} /></button>
+      <button type="button" aria-label="Link" disabled={preview} onClick={() => wrap("[", "](https://)", "link text")}><LinkIcon size={17} /></button>
+      <button type="button" aria-label="Quote" disabled={preview} onClick={quote}><Quote size={17} /></button>
+      <button type="button" aria-label="Code" disabled={preview} onClick={() => wrap("`", "`", "code")}><Code size={17} /></button>
+      <span className="dp-grow" />
+      <div className="dp-modes">
+        <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Write</button>
+        <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>
+      </div>
+    </div>
+  );
+}
+
 // Edits a posted post's words: title and text, or title and caption. Media stays as it is.
 function PostEditor({ post, onSave, onCancel }) {
   const text = post.format === "text";
   const [title, setTitle] = useState(post.title || "");
   const [words, setWords] = useState((text ? post.body : post.caption) || "");
   const [err, setErr] = useState(null);
+  const [preview, setPreview] = useState(false);
   const [saving, run] = useBusy();
   const ta = useRef(null);
   useEffect(() => {
@@ -1172,7 +1268,7 @@ function PostEditor({ post, onSave, onCancel }) {
     if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
-  }, [words]);
+  }, [words, preview]);
   useEffect(() => { const el = ta.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
   const ok = !text || words.trim().length > 0;
   const save = () => {
@@ -1190,9 +1286,12 @@ function PostEditor({ post, onSave, onCancel }) {
     <div className="dp-edit">
       <input className="dp-edit-title" placeholder="Title (optional)" aria-label="Title" maxLength={200} value={title}
         onChange={(e) => { setErr(null); setTitle(e.target.value); }} onKeyDown={keys} />
-      <textarea ref={ta} rows={text ? 4 : 1} className={text ? "dp-edit-body" : "dp-edit-cap"} aria-label={text ? "Post" : "Caption"}
-        placeholder={text ? "Markdown works here." : "Caption (optional)"} maxLength={text ? 10000 : 2000} value={words}
-        onChange={(e) => { setErr(null); setWords(e.target.value); }} onKeyDown={keys} />
+      {text && <MarkdownTools taRef={ta} value={words} setValue={(v) => { setErr(null); setWords(v.slice(0, 10000)); }} preview={preview} setPreview={setPreview} />}
+      {text && preview
+        ? (words.trim() ? <Markdown source={words} /> : <p className="dp-empty">Nothing to preview yet.</p>)
+        : <textarea ref={ta} rows={text ? 4 : 1} className={text ? "dp-edit-body" : "dp-edit-cap"} aria-label={text ? "Post" : "Caption"}
+            placeholder={text ? "Markdown works here." : "Caption (optional)"} maxLength={text ? 10000 : 2000} value={words}
+            onChange={(e) => { setErr(null); setWords(e.target.value); }} onKeyDown={keys} />}
       {err && <p className="dp-blog-err" role="alert">{err}</p>}
       <div className="dp-gate-bar">
         <button type="button" className="dp-btn-s" onClick={onCancel}>Cancel</button>
@@ -1221,7 +1320,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
         {pending ? (
           <span className="dp-uploading" role="status"><Spinner />Uploading</span>
         ) : (
-          <a className="dp-permalink" href={`/p/${post.id}`} onClick={open}>
+          <a className="dp-permalink" href={postPath(handle, post.id)} onClick={open}>
             <time className="dp-time" dateTime={new Date(post.createdAt).toISOString()}>
               {detail ? `${dayLabel(post.createdAt).main}, ` : ""}{fmtTime(post.createdAt)}
             </time>
@@ -1542,12 +1641,20 @@ function TrimEditor({ src, muted, trim, onDone, onClose }) {
   );
 }
 
-function Composer({ onClose, onPublish, quota }) {
-  const [format, setFormat] = useState("text");
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [caption, setCaption] = useState("");
-  const [files, setFiles] = useState([]);
+// draft: a saved draft to continue, or null for a new post. What is written is saved as a draft
+// as you go and when the composer closes; publishing removes the draft.
+function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, onDropDraft, onOpenDraft, onDeleteDraft }) {
+  const [draftId] = useState(() => draft?.id || newDraftId());
+  const [format, setFormat] = useState(draft?.format || "text");
+  const [title, setTitle] = useState(draft?.title || "");
+  const [body, setBody] = useState(draft?.body || "");
+  const [caption, setCaption] = useState(draft?.caption || "");
+  const [files, setFiles] = useState(() => (draft?.files || []).map((f) => ({
+    id: `f${++fileCounter}`, type: f.type, name: f.name, file: f.file, mute: f.mute, trim: f.trim,
+    src: URL.createObjectURL(f.file), job: startMediaJob(f.file, { mute: f.mute, trim: f.trim }),
+  })));
+  const [closeFailed, setCloseFailed] = useState(false);
+  const [showDrafts, setShowDrafts] = useState(false);
   const [preview, setPreview] = useState(false);
   const [viewing, setViewing] = useState(null); // index of the draft item open in the lightbox
   const [trimming, setTrimming] = useState(null); // id of the draft video open in the trim editor
@@ -1592,13 +1699,60 @@ function Composer({ onClose, onPublish, quota }) {
     ta.style.height = `${ta.scrollHeight}px`;
   }, [body, preview, format]);
 
+  // Drafts. The key says what a save would store; nothing is written while it hasn't changed.
+  const hasContent = Boolean(title.trim() || body.trim() || caption.trim() || files.length);
+  const filesKey = files.map((f) => `${f.id}:${f.mute}:${JSON.stringify(f.trim)}`).join("|");
+  const contentKey = JSON.stringify([format, title, body, caption, filesKey]);
+  const savedKey = useRef(contentKey);
+  const stored = useRef(Boolean(draft)); // a draft row exists for this post
+  const saveTimer = useRef(null);
+  async function persist() {
+    if (published.current || contentKey === savedKey.current) return true;
+    try {
+      if (hasContent) {
+        await onSaveDraft({
+          id: draftId, format, title, body, caption, updatedAt: Date.now(),
+          files: files.map((f) => ({ type: f.type, name: f.name, file: f.file, mute: f.mute, trim: f.trim })),
+        });
+        stored.current = true;
+      } else if (stored.current) {
+        await onDropDraft(draftId);
+        stored.current = false;
+      }
+      savedKey.current = contentKey;
+      return true;
+    } catch (e) {
+      console.error("Couldn't save draft", e);
+      return false;
+    }
+  }
   useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(persist, 800);
+    return () => clearTimeout(saveTimer.current);
+  }, [contentKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Closing keeps what was written as a draft. If it can't be saved, ask before throwing it away.
+  async function close(force = false) {
+    if (publishing || published.current) return;
+    clearTimeout(saveTimer.current);
+    if (!force && !(await persist())) { setCloseFailed(true); return; }
+    onClose(hasContent && !force ? "saved" : null);
+  }
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  const otherDrafts = drafts.filter((d) => d.id !== draftId);
+  useEffect(() => { if (showDrafts && !otherDrafts.length) setShowDrafts(false); }, [showDrafts, otherDrafts.length]);
+  // Switching to another draft keeps this one first.
+  const openDraft = async (d) => { clearTimeout(saveTimer.current); if (await persist()) onOpenDraft(d); else setCloseFailed(true); };
+
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") closeRef.current(); };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [onClose]);
+  }, []);
 
   const accept = format === "image" ? "image/*" : format === "video" ? "video/*" : "image/*,video/*";
   const failed = files.some((f) => f.job.getState().status === "error");
@@ -1653,32 +1807,23 @@ function Composer({ onClose, onPublish, quota }) {
   ) : null;
   const trimFile = files.find((f) => f.id === trimming);
 
-  function wrap(before, after = before, ph = "text") {
-    const el = taRef.current;
-    if (!el) return;
-    const s = el.selectionStart, e = el.selectionEnd;
-    const sel = body.slice(s, e) || ph;
-    setBody(body.slice(0, s) + before + sel + after + body.slice(e));
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + before.length, s + before.length + sel.length); });
-  }
-  function quote() {
-    const el = taRef.current;
-    if (!el) return;
-    const s = el.selectionStart;
-    const ls = s === 0 ? 0 : body.lastIndexOf("\n", s - 1) + 1;
-    setBody(body.slice(0, ls) + "> " + body.slice(ls));
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(s + 2, s + 2); });
-  }
-
   const [publishing, runPublish] = useBusy();
   function publish() {
     if (!valid) return;
-    published.current = true;
-    runPublish(() => onPublish({
-      id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
-      format, title: title.trim() || null, body, caption: caption.trim(),
-      items: files.map((f) => ({ type: f.type, src: f.src, job: f.job, mute: f.mute })),
-    }));
+    runPublish(async () => {
+      clearTimeout(saveTimer.current);
+      // A media post keeps its draft until the upload finishes, so a failed upload isn't lost.
+      if (format !== "text") await persist();
+      published.current = true;
+      // A carousel needs 2 to 10 files (the database refuses fewer), so one file posts as a photo or video.
+      const kind = format === "carousel" && files.length === 1 ? files[0].type : format;
+      const ok = await onPublish({
+        id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
+        format: kind, title: title.trim() || null, body, caption: caption.trim(),
+        items: files.map((f) => ({ type: f.type, src: f.src, job: f.job, mute: f.mute })),
+      }, { draftId, draftSaved: stored.current });
+      if (ok === false) published.current = false;
+    });
   }
 
   const DropIcon = format === "image" ? ImagePlus : format === "video" ? Film : Images;
@@ -1686,15 +1831,24 @@ function Composer({ onClose, onPublish, quota }) {
   const single = files[0];
 
   return (
-    <div className="dp-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="dp-sheet" role="dialog" aria-modal="true" aria-label="New post">
+    <div className="dp-scrim" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+      <div className="dp-sheet" role="dialog" aria-modal="true" aria-label={draft ? "Draft" : "New post"}>
         <div className="dp-sheet-h">
-          <button type="button" className="dp-quiet" disabled={publishing} onClick={onClose}>Cancel</button>
+          <button type="button" className="dp-quiet" disabled={publishing} onClick={() => close()}>Close</button>
           {quota && <span className="dp-quota" data-out={outOfPosts} role="status">{outOfPosts
             ? `No posts left today. Resets at ${new Date(quota.resets_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
             : `${quota.remaining} of ${quota.limit} posts left today`}</span>}
-          <button type="button" className="dp-primary" disabled={!valid} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
+          <button type="button" className="dp-primary" disabled={!valid || showDrafts} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
         </div>
+        {showDrafts ? (
+          <div className="dp-sheet-b">
+            <div className="dp-drafts-h">
+              <button type="button" className="dp-back" style={{ padding: 0 }} onClick={() => setShowDrafts(false)}><ArrowLeft size={16} />Back to {draft ? "this draft" : "your post"}</button>
+            </div>
+            <h2 className="dp-cs-h" style={{ margin: 0 }}>Drafts</h2>
+            <Drafts drafts={otherDrafts} onOpen={openDraft} onDelete={onDeleteDraft} />
+          </div>
+        ) : <>
         <div className="dp-tabs" role="tablist">
           {FORMATS.map((f) => (
             <button key={f.key} type="button" role="tab" className="dp-tab" aria-selected={format === f.key} onClick={() => switchFormat(f.key)}>{f.label}</button>
@@ -1702,22 +1856,26 @@ function Composer({ onClose, onPublish, quota }) {
         </div>
 
         <div className="dp-sheet-b">
+          {closeFailed && (
+            <div className="dp-confirm" role="alert">
+              <p>Couldn't save this as a draft. Close and lose it?</p>
+              <div className="dp-confirm-btns">
+                <button type="button" className="dp-btn-s" onClick={() => setCloseFailed(false)}>Keep writing</button>
+                <button type="button" className="dp-btn-s" data-danger-solid onClick={() => close(true)}>Discard</button>
+              </div>
+            </div>
+          )}
+          {otherDrafts.length > 0 && (
+            <p className="dp-sheet-note">
+              {draft ? "Editing a draft. " : ""}You have {draft ? `${plural(otherDrafts.length, "other draft")}` : plural(otherDrafts.length, "draft")}.{" "}
+              <button type="button" className="dp-textlink" onClick={() => setShowDrafts(true)}>Show drafts</button>
+            </p>
+          )}
           <input className="dp-in-title" placeholder="Title (optional)" aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
 
           {format === "text" && (
             <div>
-              <div className="dp-tools">
-                <button type="button" aria-label="Bold" onClick={() => wrap("**")}><Bold size={17} /></button>
-                <button type="button" aria-label="Italic" onClick={() => wrap("*")}><Italic size={17} /></button>
-                <button type="button" aria-label="Link" onClick={() => wrap("[", "](https://)", "link text")}><LinkIcon size={17} /></button>
-                <button type="button" aria-label="Quote" onClick={quote}><Quote size={17} /></button>
-                <button type="button" aria-label="Code" onClick={() => wrap("`", "`", "code")}><Code size={17} /></button>
-                <span className="dp-grow" />
-                <div className="dp-modes">
-                  <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Write</button>
-                  <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Preview</button>
-                </div>
-              </div>
+              <MarkdownTools taRef={taRef} value={body} setValue={setBody} preview={preview} setPreview={setPreview} />
               {preview
                 ? (body.trim() ? <Markdown source={body} /> : <p className="dp-empty">Nothing to preview yet.</p>)
                 : <textarea ref={taRef} className="dp-in-body" aria-label="Post" placeholder="What's on your mind? Markdown works here." value={body} onChange={(e) => setBody(e.target.value)} />}
@@ -1796,6 +1954,7 @@ function Composer({ onClose, onPublish, quota }) {
           )}
 
         </div>
+        </>}
       </div>
       {viewing !== null && files[viewing] && (
         <Lightbox items={files.map((f) => ({ type: f.type, src: viewSrc(f), muted: f.mute }))} start={viewing} onClose={() => setViewing(null)} />
@@ -1880,13 +2039,43 @@ function Topics({ subs, count, onUnsubscribe }) {
 // setting; someone else's adds a Follow button when you are signed in.
 // The blog's settings (name, description, layout, palette, effect) come from user_blog_settings;
 // your own has a Customise panel that previews changes on the page before saving.
+const draftTitle = (d) => {
+  const words = (d.title || "").trim() || `${plainText(d.body)}\n${d.caption || ""}`.trim().split("\n")[0];
+  return words.slice(0, 80) || (d.files?.length ? `Untitled ${FORMATS.find((f) => f.key === d.format)?.label.toLowerCase()} post` : "Untitled");
+};
+
+// Your drafts in the composer, newest first. Open one to keep writing, or delete it.
+function Drafts({ drafts, onOpen, onDelete }) {
+  const [confirming, setConfirming] = useState(null);
+  if (!drafts.length) return <p className="dp-empty">No drafts.</p>;
+  return (
+    <ul className="dp-list" aria-label="Drafts">
+      {drafts.map((d) => (
+        <li className="dp-li" key={d.id} style={{ flexWrap: "wrap" }}>
+          <button type="button" className="dp-li-main" onClick={() => onOpen(d)}>
+            <b>{draftTitle(d)}</b>
+            <span>{FORMATS.find((f) => f.key === d.format)?.label}{d.files?.length ? ` · ${plural(d.files.length, "file")}` : ""} · edited {relTime(d.updatedAt)}</span>
+          </button>
+          {confirming === d.id ? (
+            <span className="dp-c-confirm" style={{ marginTop: 0 }} role="alert">
+              Delete this draft?
+              <button type="button" className="dp-btn-s" data-danger onClick={() => { setConfirming(null); onDelete(d); }}>Delete</button>
+              <button type="button" className="dp-btn-s" onClick={() => setConfirming(null)}>Cancel</button>
+            </span>
+          ) : <button type="button" className="dp-quiet" onClick={() => setConfirming(d.id)}>Delete</button>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 // A blog grid tile: click opens the viewer, long press or right click opens the post menu.
 function Tile({ label, onOpen, onMenu, children }) {
   const press = useLongPress(onMenu);
   return <button type="button" className="dp-tile" aria-label={label} onClick={onOpen} {...press}>{children}</button>;
 }
 
-function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BLOG, exists = true, entry, onPreview, onSaveBlog, autoplay, setAutoplay, onOpen, onMenu, onLogout, onWrite, friends = [], postCountOf }) {
+function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BLOG, exists = true, entry, onPreview, onSaveBlog, handleField, autoplay, setAutoplay, onOpen, onMenu, onLogout, onWrite, friends = [], postCountOf }) {
   const [tab, setTab] = useState("posts");
   const [editing, setEditing] = useState(false);
   const nav = React.useContext(Nav);
@@ -1911,7 +2100,7 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
               </div>
             : follow}
         </div>
-        {own && editing && <BlogEditor username={username} blog={blog} onPreview={onPreview} onSave={onSaveBlog} onClose={() => setEditing(false)} />}
+        {own && editing && <BlogEditor username={username} blog={blog} onPreview={onPreview} onSave={onSaveBlog} onClose={() => setEditing(false)} handleField={handleField} />}
         {own && <div className="dp-ptabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "posts"} onClick={() => setTab("posts")}>Posts</button>
           <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>Friends {friends.length}</button>
@@ -1949,7 +2138,7 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
             {posts.map((p, i) => (
               <Tile key={p.id} label={p.title || `Open post ${i + 1}`} onOpen={() => onOpen(i)} onMenu={() => onMenu(p)}>
                 {p.format === "text"
-                  ? <span className="dp-tile-text">{p.title || p.body.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/[*`]|^> /gm, "")}</span>
+                  ? <span className="dp-tile-text">{p.title || plainText(p.body)}</span>
                   : <Thumb item={p.items[0]} />}
                 {p.format === "video" || (p.format === "carousel" && p.items.length > 1) ? (
                   <span className="dp-badge">{p.format === "video" ? <Play size={16} fill="currentColor" /> : <Images size={16} />}</span>
@@ -1974,6 +2163,54 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
 
 const LAYOUTS = [{ id: "grid", name: "Grid" }, { id: "feed", name: "Feed" }];
 
+// Same as the database setting weblog.username_change_days.
+const HANDLE_CHANGE_DAYS = 14;
+
+// Your handle, with Change. Saved on its own, apart from the blog settings below it.
+function HandleField({ username, changedAt, isTaken, onRename }) {
+  const [open, setOpen] = useState(false);
+  const [handle, setHandle] = useState(username);
+  const { state, setState, status } = useHandleCheck(open ? handle : username, isTaken, username);
+  const [saving, run] = useBusy();
+  const nextAt = changedAt ? new Date(new Date(changedAt).getTime() + HANDLE_CHANGE_DAYS * 864e5) : null;
+  const locked = nextAt && nextAt > new Date();
+  if (!open) {
+    return (
+      <div>
+        <p className="dp-fl">Handle</p>
+        <div className="dp-handle-row">
+          <span>@{username}</span>
+          {!locked && <button type="button" className="dp-textlink" onClick={() => { setHandle(username); setOpen(true); }}>Change</button>}
+        </div>
+        {locked && <p className="dp-status">You can change it again on {fmtDate(nextAt)}.</p>}
+      </div>
+    );
+  }
+  const save = () => run(async () => {
+    const err = await onRename(handle);
+    if (!err) { setOpen(false); return; }
+    setState(err.code === "23505" ? "taken" : err.code === "PT429" ? "recent" : "unsaved");
+  });
+  return (
+    <div className="dp-handle-ed">
+      <p className="dp-fl">New handle</p>
+      <div className="dp-handle-in" data-state={state}>
+        <span>@</span>
+        <input aria-label="New handle" value={handle} autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={30} autoFocus
+          onChange={(e) => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9._]/g, ""))} />
+      </div>
+      <p className="dp-status" data-state={state} role="status">{status}</p>
+      <p className="dp-handle-note">Your posts and post links move with you. Links to @{username}'s blog and @{username} mentions stop working, and @{username} becomes free for anyone to take. You can change your handle once every {HANDLE_CHANGE_DAYS} days.</p>
+      <div className="dp-confirm-btns">
+        <button type="button" className="dp-btn-s" disabled={saving} onClick={() => setOpen(false)}>Cancel</button>
+        <button type="button" className="dp-btn-s" data-primary disabled={state !== "ok" && state !== "unsaved"} aria-busy={saving} onClick={save}>
+          <Busy busy={saving}>Change handle</Busy>
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function Chips({ label, options, value, onChange, render = (o) => o.name }) {
   return (
     <div>
@@ -1987,7 +2224,7 @@ function Chips({ label, options, value, onChange, render = (o) => o.name }) {
   );
 }
 
-function BlogEditor({ username, blog, onPreview, onSave, onClose }) {
+function BlogEditor({ username, blog, onPreview, onSave, onClose, handleField }) {
   const [d, setD] = useState(() => ({ name: blog.name || "", description: blog.description || "", layout: blog.layout, palette: blog.palette, effect: blog.effect }));
   const [err, setErr] = useState(null);
   const [saving, run] = useBusy();
@@ -2000,6 +2237,7 @@ function BlogEditor({ username, blog, onPreview, onSave, onClose }) {
   });
   return (
     <div className="dp-blog-ed">
+      {handleField}
       <label>
         <span className="dp-fl">Blog name<span>{d.name.length}/{NAME_MAX}</span></span>
         <input value={d.name} maxLength={NAME_MAX} placeholder={`@${username}`} onChange={(e) => set({ name: e.target.value })} />
@@ -2082,6 +2320,8 @@ function PostMenu({ post, own, onClose, onOpen, onEdit, onShare, onDelete }) {
   const [confirming, setConfirming] = useState(false);
   const [deleting, runDelete] = useBusy();
   const first = useRef(null);
+  // Lifting the finger after the long press that opened this menu clicks whatever is now under it. Ignore that.
+  const pressed = useRef(false);
   useEffect(() => { first.current && first.current.focus(); }, [confirming]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
@@ -2089,7 +2329,8 @@ function PostMenu({ post, own, onClose, onOpen, onEdit, onShare, onDelete }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
   return (
-    <div className="dp-scrim dp-scrim-m" onClick={onClose}>
+    <div className="dp-scrim dp-scrim-m" onClick={onClose} onPointerDownCapture={() => { pressed.current = true; }}
+      onClickCapture={(e) => { if (!pressed.current && e.detail !== 0) { e.preventDefault(); e.stopPropagation(); } }}>
       <div className="dp-pmenu" role="dialog" aria-modal="true" aria-label="Post actions" onClick={(e) => e.stopPropagation()}>
         {confirming ? (
           <div className="dp-pmenu-c" role="alert">
@@ -2332,13 +2573,13 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
   );
 }
 
-function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, isTaken }) {
-  const [handle, setHandle] = useState(suggestion);
-  const [state, setState] = useState("idle"); // idle | invalid | reserved | checking | ok | taken | unchecked | unsaved
+// Live checks for a handle being typed. current = the user's handle now, when renaming.
+// state: idle | invalid | reserved | same | checking | ok | taken | unchecked | unsaved | recent
+function useHandleCheck(handle, isTaken, current = null) {
+  const [state, setState] = useState("idle");
   const timer = useRef(null);
   const problem = handleProblem(handle);
   const reserved = !problem && RESERVED.includes(handle);
-  const [saving, run] = useBusy();
   const isTakenRef = useRef(isTaken);
   isTakenRef.current = isTaken;
 
@@ -2348,6 +2589,7 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
     clearTimeout(timer.current);
     if (problem) { setState(handle.length < 3 ? "idle" : "invalid"); return; }
     if (reserved) { setState("reserved"); return; }
+    if (handle === current) { setState("same"); return; }
     setState("checking");
     let live = true;
     timer.current = setTimeout(async () => {
@@ -2359,15 +2601,24 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
       }
     }, 450);
     return () => { live = false; clearTimeout(timer.current); };
-  }, [handle, problem, reserved]);
+  }, [handle, problem, reserved, current]);
 
   const status = state === "taken" ? "That handle is taken. Try another."
     : state === "reserved" ? "That handle is reserved. Try another."
+    : state === "same" ? "That's your handle now."
     : state === "ok" ? `@${handle} is available.`
     : state === "checking" ? <><Spinner /> Checking</>
     : state === "unchecked" ? "Couldn't check that handle. Edit it to try again."
     : state === "unsaved" ? "Couldn't save your handle. Try again."
+    : state === "recent" ? `You changed your handle in the last ${HANDLE_CHANGE_DAYS} days. Try again later.`
     : problem || "Use 3 to 30 letters, numbers, dots or underscores.";
+  return { state, setState, status };
+}
+
+function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, isTaken }) {
+  const [handle, setHandle] = useState(suggestion);
+  const { state, setState, status } = useHandleCheck(handle, isTaken);
+  const [saving, run] = useBusy();
 
   return (
     <Shell theme={theme} look={look}>
@@ -2375,7 +2626,7 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
       <main className="dp-auth">
         <div style={{ display: "grid", gap: 16 }}>
           <h1>Choose your handle</h1>
-          <p>It appears on every post you write. You can't change it later, and nobody else can take it once it's yours.</p>
+          <p>It appears on every post you write, and nobody else can take it while it's yours. You can change it later, once every {HANDLE_CHANGE_DAYS} days.</p>
         </div>
         <div style={{ display: "grid", gap: 12 }}>
           <div className="dp-handle-in" data-state={state}>
@@ -2396,7 +2647,7 @@ export default function App() {
   const [theme, setTheme] = useState("light");
   const [look, setLookState] = useState(DEFAULT_LOOK);
   const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
-  const { session, profile, loading, signInWithGoogle, signOut, isUsernameTaken, createProfile } = useAuth();
+  const { session, profile, loading, signInWithGoogle, signOut, isUsernameTaken, createProfile, changeUsername } = useAuth();
   const dev = useFlag("dev_mode");
   const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
   const [username, setUsername] = useState(null);
@@ -2433,7 +2684,9 @@ export default function App() {
   useEffect(() => { if (view !== "post") setEditOnOpen(null); }, [view]);
   const [autoplay, setAutoplay] = useState(true);
   const [sound, setSound] = useState(false);
-  const [composing, setComposing] = useState(false);
+  const [composing, setComposing] = useState(false); // false, or { draft } while the composer is open
+  const [drafts, setDrafts] = useState([]);
+  const [uploadingDrafts, setUploadingDrafts] = useState(() => new Set()); // drafts whose post is uploading
   const [toast, setToast] = useState(null);
   const [quota, setQuota] = useState(null);
   // Blog settings by handle (null: no account), and your unsaved changes while customising.
@@ -2461,9 +2714,17 @@ export default function App() {
   }, [blogHandle, blogs]);
 
   useEffect(() => {
-    const onPop = () => {
+    try {
+      window.history.scrollRestoration = "manual";
+      if (window.history.state?.idx == null) window.history.replaceState({ ...window.history.state, idx: 0 }, "");
+    } catch { /* sandboxed preview */ }
+    const onPop = (e) => {
       const r = routeFromPath();
+      setStory(null);
       setView(r.view); setArg(r.arg);
+      // After the page you went back to has rendered, return to where you were on it.
+      const y = e.state?.scroll ?? 0;
+      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -2509,23 +2770,6 @@ export default function App() {
     return () => { live = false; };
   }, [uid, view]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  useEffect(() => {
-    if (!db) { setSubs(new Set()); return; }
-    let live = true;
-    fetchTagSubs(uid).then((s) => { if (live) setSubs(s); }, (e) => console.error("Couldn't load subscriptions", e));
-    return () => { live = false; };
-  }, [db, uid]);
-
-  // A real post's comments, fetched each time its page opens.
-  useEffect(() => {
-    if (view !== "post" || !supabase || !isUuid(arg)) return;
-    let live = true;
-    fetchComments(arg, uid).then(
-      (list) => { if (live) setComments((m) => ({ ...m, [arg]: list })); },
-      (e) => { console.error("Couldn't load comments", e); if (live) setToast(errorText(e, "load comments")); });
-    return () => { live = false; };
-  }, [view, arg, uid]);
-
   // A post page fetches its post, so a link to one that isn't in the feed still opens.
   useEffect(() => {
     if (view !== "post" || !supabase || !isUuid(arg)) return;
@@ -2545,6 +2789,28 @@ export default function App() {
       (e) => { console.error("Couldn't load posts", e); if (live) { setUserPosts((m) => ({ ...m, [arg]: m[arg] || [] })); setToast(errorText(e, "load posts")); } });
     return () => { live = false; };
   }, [view, arg, uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Drafts belong to the signed-in account.
+  const draftOwner = authed ? uid || username : null;
+  const reloadDrafts = () => listDrafts(draftOwner).then(setDrafts, (e) => console.error("Couldn't load drafts", e));
+  useEffect(() => { if (draftOwner) reloadDrafts(); else setDrafts([]); }, [draftOwner]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!db) { setSubs(new Set()); return; }
+    let live = true;
+    fetchTagSubs(uid).then((s) => { if (live) setSubs(s); }, (e) => console.error("Couldn't load subscriptions", e));
+    return () => { live = false; };
+  }, [db, uid]);
+
+  // A real post's comments, fetched each time its page opens.
+  useEffect(() => {
+    if (view !== "post" || !supabase || !isUuid(arg)) return;
+    let live = true;
+    fetchComments(arg, uid).then(
+      (list) => { if (live) setComments((m) => ({ ...m, [arg]: list })); },
+      (e) => { console.error("Couldn't load comments", e); if (live) setToast(errorText(e, "load comments")); });
+    return () => { live = false; };
+  }, [view, arg, uid]);
 
   // Real posts with a tag, fetched each time its page opens.
   useEffect(() => {
@@ -2577,6 +2843,17 @@ export default function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  // Put the post's current handle in the address (a /p/ link, an old handle, or openPost below).
+  useEffect(() => {
+    if (view !== "post" || !postId) return;
+    const p = onePosts[postId] || posts.find((x) => String(x.id) === postId);
+    if (!p) return;
+    const want = postPath(p.mine && username ? username : p.handle, p.id);
+    if (window.location.pathname !== want) {
+      try { window.history.replaceState(window.history.state, "", want); } catch { /* sandboxed preview */ }
+    }
+  }, [view, postId, onePosts, posts, username]);
+
   if (loading) return null;
 
   if (auth === "login") {
@@ -2591,7 +2868,9 @@ export default function App() {
 
   const goLogin = () => { setGateMsg(null); setAuth("login"); };
   const gate = (what) => setGateMsg(typeof what === "string" ? what : "do that");
-  const write = () => (authed ? setComposing(true) : gate("write a post"));
+  const write = () => (authed ? setComposing({ draft: null }) : gate("write a post"));
+  const saveDraft = async (d) => { await putDraft({ ...d, owner: draftOwner }); reloadDrafts(); };
+  const dropDraft = async (id) => { await deleteDraft(id); reloadDrafts(); };
   const logout = () => { signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const goProfile = () => { setStory(null); setArg(username); setView("user"); pushPath(`/u/${username}`); window.scrollTo(0, 0); };
@@ -2652,8 +2931,8 @@ export default function App() {
   };
   const updateComments = (id) => (fn) => setComments((m) => ({ ...m, [id]: fn(m[id] || []) }));
   const share = async (post) => {
-    const url = postUrl(post.id);
     const handle = post.mine && username ? username : post.handle;
+    const url = postUrl(handle, post.id);
     if (navigator.share) {
       try { await navigator.share({ title: post.title || `@${handle} on strayblog`, url }); return; }
       catch (e) { if (e && e.name === "AbortError") return; }
@@ -2689,17 +2968,23 @@ export default function App() {
     }
     logAction("post.delete", { post_id: post.id, format: post.format });
     forgetPost(post.id);
-    if (view === "post") goFeed();
+    // Back to where the post was opened from (a blog grid, say), or the feed on a fresh load.
+    if (view === "post") (canGoBack() ? window.history.back() : goFeed());
     setToast("Post deleted");
     return true;
   };
 
   // Waits for optimization, then uploads through the media API. Logs how long each phase took.
-  const uploadPost = async (p, jobs, items) => {
+  const uploadPost = async (p, jobs, items, { draftId, draftSaved }) => {
+    const settle = (ok) => {
+      setUploadingDrafts((prev) => { const n = new Set(prev); n.delete(draftId); return n; });
+      if (ok) dropDraft(draftId).catch((e) => console.error("Couldn't delete draft", e));
+    };
     const drop = (msg) => {
       items.forEach((it) => URL.revokeObjectURL(it.src));
       setPosts((ps) => ps.filter((x) => x.id !== p.id));
-      setToast(msg);
+      settle(false);
+      setToast(draftSaved ? `${msg} Your post is in your drafts.` : msg);
     };
     setToast(dev ? "Optimizing media" : "Uploading");
     const t0 = performance.now();
@@ -2727,6 +3012,7 @@ export default function App() {
     });
     logAction("post.create", { post_id: id, format: p.format, files: results.length, bytes, ms: Math.round(t2 - t0) });
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, id, items: done, status: "posted" } : x)));
+    settle(true);
     setToast(dev
       ? `Published · ${(bytes / 1e6).toFixed(1)} MB · optimize ${((t1 - t0) / 1000).toFixed(1)}s, upload ${((t2 - t1) / 1000).toFixed(1)}s`
       : "Published");
@@ -2753,6 +3039,7 @@ export default function App() {
   const tagPagePosts = view === "tag" ? withLocal(tagPosts[arg], (p) => postTags(p).includes(arg)) : [];
   // Your own blog also shows your posts that are still uploading.
   const theirs = view === "user" ? withLocal(userPosts[arg], (p) => handleOf(p) === arg, authed && arg === username ? posts : live) : [];
+  const shownDrafts = drafts.filter((d) => !uploadingDrafts.has(d.id));
   // Loading means waiting on the page's own query. Pages seen before show what they had while they refresh.
   const pageLoading = (authed || guest) && Boolean(supabase) && (
     view === "post" ? !current && isUuid(postId) && !(postId in onePosts)
@@ -2763,6 +3050,22 @@ export default function App() {
   const nav = { openUser, openTag };
   const blog = (ownBlog && blogDraft) || (blogHandle && blogs[blogHandle]) || DEFAULT_BLOG;
   const onBlog = Boolean(blogHandle) && !pageLoading;
+  // Blog and posts loaded under the old handle move to the new one; the address follows.
+  const renameHandle = async (next) => {
+    const prev = username;
+    const err = await changeUsername(next);
+    if (err) { if (!["23505", "PT429"].includes(String(err.code))) console.error("Couldn't change handle", err); return err; }
+    setUsername(next);
+    setBlogs((m) => ({ ...m, [next]: m[prev] }));
+    setUserPosts((m) => ({ ...m, [next]: m[prev] }));
+    if (view === "user" && arg === prev) {
+      setArg(next);
+      try { window.history.replaceState(window.history.state, "", `/u/${next}`); } catch { /* sandboxed preview */ }
+    }
+    setToast(`Your handle is now @${next}`);
+    return null;
+  };
+
   const saveOwnBlog = async (d) => {
     // Pretend sign-in has no real session, so the database would refuse the write: keep it in memory.
     const stored = db ? await saveBlog(uid, d) : { ...d, name: d.name.trim() || null, description: d.description.trim() || null };
@@ -2799,7 +3102,9 @@ export default function App() {
         ) : view === "post" ? (
           <div className="dp-row">
             <div className="dp-main">
-              <button type="button" className="dp-back" onClick={goFeed}><ArrowLeft size={16} />Feed</button>
+              <button type="button" className="dp-back" onClick={() => (canGoBack() ? window.history.back() : goFeed())}>
+                <ArrowLeft size={16} />{canGoBack() ? "Back" : "Feed"}
+              </button>
               {current ? (
                 <>
                   <PostEntry key={current.id} detail startEditing={editOnOpen === String(current.id)} post={current} username={username} canAct={authed} onGate={gate}
@@ -2859,6 +3164,7 @@ export default function App() {
           </>
         ) : (
           <Profile username={username} posts={theirs} blog={blog} entry={entry} onPreview={setBlogDraft} onSaveBlog={saveOwnBlog}
+            handleField={<HandleField username={username} changedAt={profile?.username_changed_at} isTaken={isUsernameTaken} onRename={renameHandle} />}
             autoplay={autoplay} setAutoplay={setAutoplay}
             onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onMenu={setMenuPost} onLogout={logout} onWrite={write}
             friends={friends}
@@ -2876,15 +3182,19 @@ export default function App() {
       </nav>
 
       {composing && (
-        <Composer quota={quota} onClose={() => setComposing(false)}
-          onPublish={async (p) => {
-            const close = () => { setComposing(false); setView("feed"); window.scrollTo(0, 0); };
+        <Composer key={composing.draft?.id || "new"} quota={quota} draft={composing.draft} drafts={shownDrafts}
+          onSaveDraft={saveDraft} onDropDraft={dropDraft} onOpenDraft={(d) => setComposing({ draft: d })}
+          onDeleteDraft={(d) => dropDraft(d.id).then(() => setToast("Draft deleted"), (e) => { console.error("Couldn't delete draft", e); setToast("Couldn't delete the draft. Try again."); })}
+          onClose={(result) => { setComposing(false); if (result === "saved") setToast("Saved to drafts"); }}
+          onPublish={async (p, draftInfo) => {
+            const close = () => { setComposing(false); setView("feed"); pushPath("/"); window.scrollTo(0, 0); };
             if (p.format === "text") {
               let saved = {};
               if (supabase) {
                 try { saved = await createTextPost(uid, { title: p.title, body: p.body }); }
-                catch (e) { console.error("Publish failed", e); setToast(errorText(e, "publish")); return; }
+                catch (e) { console.error("Publish failed", e); setToast(errorText(e, "publish")); return false; }
               }
+              dropDraft(draftInfo.draftId).catch((e) => console.error("Couldn't delete draft", e));
               logAction("post.create", { post_id: saved.id ?? p.id, format: "text" });
               setPosts((ps) => [{ ...p, ...saved, items: [], status: "posted" }, ...ps]);
               setQuota((q) => (q ? { ...q, used: q.used + 1, remaining: Math.max(0, q.remaining - 1) } : q));
@@ -2895,8 +3205,9 @@ export default function App() {
             const items = p.items.map(({ job, ...it }) => it);
             setPosts((ps) => [{ ...p, items, status: "pending_upload" }, ...ps]);
             setQuota((q) => (q ? { ...q, used: q.used + 1, remaining: Math.max(0, q.remaining - 1) } : q));
+            setUploadingDrafts((prev) => new Set(prev).add(draftInfo.draftId));
             close();
-            uploadPost(p, jobs, items);
+            uploadPost(p, jobs, items, draftInfo);
           }} />
       )}
       {story !== null && storyPosts[story] && (

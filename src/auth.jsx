@@ -13,7 +13,7 @@ async function fetchProfile(session) {
   if (!session) return null;
   const { data, error } = await supabase
     .from("user_profiles")
-    .select("id, username")
+    .select("id, username, username_changed_at")
     .eq("id", session.user.id)
     .maybeSingle();
   if (error) throw error;
@@ -108,6 +108,16 @@ function SupabaseAuthProvider({ children }) {
       const { data, error } = await supabase.from("user_profiles").select("id").eq("username", username).maybeSingle();
       if (error) throw error;
       return !!data;
+    },
+    // Returns an error (23505 taken, PT429 changed too recently, 23514 not allowed) or null.
+    changeUsername: async (username) => {
+      const from = profile?.username;
+      const { data, error } = await supabase.from("user_profiles").update({ username })
+        .eq("id", session.user.id).select("id, username, username_changed_at").single();
+      if (error) return error;
+      logAction("profile.rename", { from, to: username });
+      setProfile(data);
+      return null;
     },
     // Returns an error (e.g. code 23505 for a taken handle) or null on success.
     createProfile: async (username) => {
