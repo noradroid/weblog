@@ -1,5 +1,4 @@
--- Follows and friends.
--- Held: needs user_profiles first. Give it a new timestamp when deploying.
+-- user_connections: follows and friends. A connection is visible only to the two users in it.
 
 -- "A <relationship> B", e.g. A follows B. Unfollow = delete the row.
 create table public.user_connections (
@@ -33,14 +32,16 @@ revoke all on public.user_connections from anon, authenticated;
 -- user_friends is a security_invoker view over user_connections, so the follow policies apply.
 grant select on public.user_friends to anon, authenticated;
 
--- user_connections: follows are public, other relationships only visible to user A.
+-- user_connections: you see your own connections and the follows of you; other relationships
+-- (blocks, mutes) only to user A. Nobody sees connections between two other users.
 grant select on public.user_connections to anon, authenticated;
 grant delete on public.user_connections to authenticated;
 grant insert (user_a_id, user_b_id, relationship) on public.user_connections to authenticated;
 
 create policy user_connections_select on public.user_connections
   for select to anon, authenticated
-  using (relationship = 'follows' or user_a_id = (select auth.uid()));
+  using (user_a_id = (select auth.uid())
+         or (relationship = 'follows' and user_b_id = (select auth.uid())));
 create policy user_connections_insert on public.user_connections
   for insert to authenticated with check (user_a_id = (select auth.uid()));
 create policy user_connections_delete on public.user_connections

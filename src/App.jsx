@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useReducer } from "react";
 import {
   Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
-  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause, MoreHorizontal,
+  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause, MoreHorizontal, Lock, EyeOff, Link2, Users,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
 import { startMediaJob } from "./media.js";
@@ -12,7 +12,7 @@ import { publishMediaPost, deletePost, fetchQuota } from "./upload.js";
 import { logAction } from "./log.js";
 import { fetchPosts, fetchPostsByTag, fetchUserPosts, fetchPost, updatePost, createTextPost, toDbType } from "./posts.js";
 import { listDrafts, putDraft, deleteDraft, newDraftId } from "./drafts.js";
-import { fetchComments, addComment, editComment, deleteComment, likePost, likeComment, fetchLikedPosts, fetchTagSubs, setTagSub, fetchTagCounts } from "./social.js";
+import { fetchComments, addComment, editComment, deleteComment, likePost, likeComment, fetchLikedPosts, fetchTagSubs, setTagSub, fetchTagCounts, fetchFollows, setFollow } from "./social.js";
 import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, fetchBlog, saveBlog } from "./blog.js";
 import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
 
@@ -381,6 +381,24 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-tile{position:relative;aspect-ratio:1/1;background:var(--soft);overflow:hidden;border-radius:var(--r-md)}
 .dp-tile img,.dp-tile video{width:100%;height:100%;object-fit:cover;display:block}
 .dp-tile-text{display:block;padding:var(--s3);font-family:var(--serif);font-size:14px;line-height:1.3;color:var(--ink);overflow:hidden;max-height:100%}
+.dp-vis{display:inline-flex;align-items:center;color:var(--ink3);margin-left:2px}
+.dp-story-h .dp-vis{color:inherit;opacity:.8}
+.dp-vis-tile{position:absolute;top:7px;left:7px;margin:0;color:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+.dp-tile-text ~ .dp-vis-tile{color:var(--ink3);filter:none}
+.dp-visp{display:grid;gap:var(--s1)}
+.dp-sheet-h-r{display:flex;align-items:center;gap:var(--s2);min-width:0}
+.dp-visp-c{font:inherit;font-size:14px;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:var(--r-btn);padding:7px 8px;max-width:48vw;min-width:0;text-overflow:ellipsis}
+.dp-sheet-info{display:flex;gap:var(--s3);align-items:baseline;padding:0 var(--s4) var(--s2);font-size:13px;color:var(--ink3)}
+.dp-sheet-info .dp-quota{margin:0 0 0 auto;text-align:right}
+.dp-visp label{display:flex;align-items:center;gap:var(--s3);flex-wrap:wrap}
+.dp-visp .dp-fl{margin:0}
+.dp-visp select{font:inherit;font-size:15px;color:var(--ink);background:var(--bg);border:1px solid var(--rule);border-radius:var(--r-btn);padding:6px 10px}
+.dp-visp-hint{font-size:13px;color:var(--ink3)}
+.dp-pmenu li .dp-pmenu-vis{display:flex;gap:var(--s3);align-items:flex-start}
+.dp-pmenu-vis-i{width:16px;flex:none;padding-top:3px;color:var(--ink2)}
+.dp-pmenu-vis b{display:block;font-weight:500}
+.dp-pmenu-vis small{display:block;font-size:13px;color:var(--ink3)}
+.dp-pmenu-vis[aria-pressed="true"] b{font-weight:700}
 .dp-badge{position:absolute;top:7px;right:7px;color:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
 
 /* viewer */
@@ -1254,11 +1272,53 @@ function MarkdownTools({ taRef, value, setValue, preview, setPreview }) {
   );
 }
 
+// posts.visibility: where a post shows. Public has no icon; the others show one to the author.
+const VIS = {
+  public: { label: "Show in feed", hint: "In the feed, tag pages and your profile.", Icon: null },
+  friends: { label: "Friends only", hint: "Only your friends see it, in their feed and on your profile.", Icon: Users },
+  profile: { label: "Hide from feed", hint: "On your profile, not in the feed or tag pages.", Icon: EyeOff },
+  unlisted: { label: "Hide from feed and profile", hint: "Only people with the link can see it.", Icon: Link2 },
+  private: { label: "Only me", hint: "Only you can see it.", Icon: Lock },
+};
+const VIS_KEYS = Object.keys(VIS);
+const visOf = (p) => p.visibility || "public";
+// What the feed and tag pages list (RLS has already dropped friends posts that aren't yours to see).
+const listed = (p) => visOf(p) === "public" || visOf(p) === "friends";
+const VIS_TOAST = { public: "Showing in the feed", friends: "Only your friends can see this post", profile: "Hidden from the feed", unlisted: "Hidden from the feed and your profile", private: "Only you can see this post" };
+
+function VisBadge({ v, className = "dp-vis" }) {
+  const x = VIS[v];
+  if (!x || !x.Icon) return null;
+  return <span className={className} role="img" aria-label={x.label} title={x.label}><x.Icon size={14} /></span>;
+}
+
+function VisPicker({ value, onChange, compact = false }) {
+  if (compact) {
+    return (
+      <select className="dp-visp-c" aria-label="Visibility" title={VIS[value].hint} value={value} onChange={(e) => onChange(e.target.value)}>
+        {VIS_KEYS.map((k) => <option key={k} value={k}>{VIS[k].label}</option>)}
+      </select>
+    );
+  }
+  return (
+    <div className="dp-visp">
+      <label>
+        <span className="dp-fl">Visibility</span>
+        <select value={value} onChange={(e) => onChange(e.target.value)}>
+          {VIS_KEYS.map((k) => <option key={k} value={k}>{VIS[k].label}</option>)}
+        </select>
+      </label>
+      <p className="dp-visp-hint">{VIS[value].hint}</p>
+    </div>
+  );
+}
+
 // Edits a posted post's words: title and text, or title and caption. Media stays as it is.
 function PostEditor({ post, onSave, onCancel }) {
   const text = post.format === "text";
   const [title, setTitle] = useState(post.title || "");
   const [words, setWords] = useState((text ? post.body : post.caption) || "");
+  const [vis, setVis] = useState(visOf(post));
   const [err, setErr] = useState(null);
   const [preview, setPreview] = useState(false);
   const [saving, run] = useBusy();
@@ -1274,7 +1334,7 @@ function PostEditor({ post, onSave, onCancel }) {
   const save = () => {
     if (!ok) return;
     run(async () => {
-      try { await onSave({ title: title.trim() || null, ...(text ? { body: words } : { caption: words.trim() }) }); }
+      try { await onSave({ title: title.trim() || null, ...(text ? { body: words } : { caption: words.trim() }), ...(vis !== visOf(post) ? { visibility: vis } : {}) }); }
       catch (e) { console.error("Couldn't edit post", e); setErr(errorText(e, "save your changes")); }
     });
   };
@@ -1292,6 +1352,7 @@ function PostEditor({ post, onSave, onCancel }) {
         : <textarea ref={ta} rows={text ? 4 : 1} className={text ? "dp-edit-body" : "dp-edit-cap"} aria-label={text ? "Post" : "Caption"}
             placeholder={text ? "Markdown works here." : "Caption (optional)"} maxLength={text ? 10000 : 2000} value={words}
             onChange={(e) => { setErr(null); setWords(e.target.value); }} onKeyDown={keys} />}
+      <VisPicker value={vis} onChange={(v) => { setErr(null); setVis(v); }} />
       {err && <p className="dp-blog-err" role="alert">{err}</p>}
       <div className="dp-gate-bar">
         <button type="button" className="dp-btn-s" onClick={onCancel}>Cancel</button>
@@ -1301,9 +1362,10 @@ function PostEditor({ post, onSave, onCancel }) {
   );
 }
 
-function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes, onLike, onOpen, onShare, saved, onSave, onDelete, onEdit, detail = false, startEditing = false }) {
+function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes, onLike, onOpen, onShare, saved, onSave, onDelete, onEdit, detail = false, startEditing = false, onEditingChange }) {
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(startEditing && post.mine && canAct);
+  useEffect(() => { if (onEditingChange) onEditingChange(editing); }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
   const [deleting, runDelete] = useBusy();
   const handle = post.mine && username ? username : post.handle;
   const gate = (what) => { if (!canAct) onGate(what); return canAct; };
@@ -1327,6 +1389,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
             {post.edited && <span className="dp-time"> · edited</span>}
           </a>
         )}
+        {post.mine && <VisBadge v={visOf(post)} />}
       </div>
       {editing ? (
         <>
@@ -1649,6 +1712,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
   const [title, setTitle] = useState(draft?.title || "");
   const [body, setBody] = useState(draft?.body || "");
   const [caption, setCaption] = useState(draft?.caption || "");
+  const [visibility, setVisibility] = useState(draft?.visibility || "public");
   const [files, setFiles] = useState(() => (draft?.files || []).map((f) => ({
     id: `f${++fileCounter}`, type: f.type, name: f.name, file: f.file, mute: f.mute, trim: f.trim,
     src: URL.createObjectURL(f.file), job: startMediaJob(f.file, { mute: f.mute, trim: f.trim }),
@@ -1702,7 +1766,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
   // Drafts. The key says what a save would store; nothing is written while it hasn't changed.
   const hasContent = Boolean(title.trim() || body.trim() || caption.trim() || files.length);
   const filesKey = files.map((f) => `${f.id}:${f.mute}:${JSON.stringify(f.trim)}`).join("|");
-  const contentKey = JSON.stringify([format, title, body, caption, filesKey]);
+  const contentKey = JSON.stringify([format, title, body, caption, visibility, filesKey]);
   const savedKey = useRef(contentKey);
   const stored = useRef(Boolean(draft)); // a draft row exists for this post
   const saveTimer = useRef(null);
@@ -1711,7 +1775,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
     try {
       if (hasContent) {
         await onSaveDraft({
-          id: draftId, format, title, body, caption, updatedAt: Date.now(),
+          id: draftId, format, title, body, caption, visibility, updatedAt: Date.now(),
           files: files.map((f) => ({ type: f.type, name: f.name, file: f.file, mute: f.mute, trim: f.trim })),
         });
         stored.current = true;
@@ -1819,7 +1883,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
       const kind = format === "carousel" && files.length === 1 ? files[0].type : format;
       const ok = await onPublish({
         id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
-        format: kind, title: title.trim() || null, body, caption: caption.trim(),
+        format: kind, title: title.trim() || null, body, caption: caption.trim(), visibility,
         items: files.map((f) => ({ type: f.type, src: f.src, job: f.job, mute: f.mute })),
       }, { draftId, draftSaved: stored.current });
       if (ok === false) published.current = false;
@@ -1835,11 +1899,19 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
       <div className="dp-sheet" role="dialog" aria-modal="true" aria-label={draft ? "Draft" : "New post"}>
         <div className="dp-sheet-h">
           <button type="button" className="dp-quiet" disabled={publishing} onClick={() => close()}>Close</button>
-          {quota && <span className="dp-quota" data-out={outOfPosts} role="status">{outOfPosts
-            ? `No posts left today. Resets at ${new Date(quota.resets_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
-            : `${quota.remaining} of ${quota.limit} posts left today`}</span>}
-          <button type="button" className="dp-primary" disabled={!valid || showDrafts} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
+          <span className="dp-sheet-h-r">
+            {!showDrafts && <VisPicker compact value={visibility} onChange={setVisibility} />}
+            <button type="button" className="dp-primary" disabled={!valid || showDrafts} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
+          </span>
         </div>
+        {!showDrafts && (
+          <div className="dp-sheet-info">
+            <span>{VIS[visibility].hint}</span>
+            {quota && <span className="dp-quota" data-out={outOfPosts} role="status">{outOfPosts
+              ? `No posts left today. Resets at ${new Date(quota.resets_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
+              : `${quota.remaining} of ${quota.limit} posts left today`}</span>}
+          </div>
+        )}
         {showDrafts ? (
           <div className="dp-sheet-b">
             <div className="dp-drafts-h">
@@ -1952,6 +2024,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
           {format !== "text" && (
             <input className="dp-in-cap" placeholder="Caption (optional)" aria-label="Caption" value={caption} onChange={(e) => setCaption(e.target.value)} />
           )}
+
 
         </div>
         </>}
@@ -2140,6 +2213,7 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
                 {p.format === "text"
                   ? <span className="dp-tile-text">{p.title || plainText(p.body)}</span>
                   : <Thumb item={p.items[0]} />}
+                {p.mine && <VisBadge v={visOf(p)} className="dp-vis dp-vis-tile" />}
                 {p.format === "video" || (p.format === "carousel" && p.items.length > 1) ? (
                   <span className="dp-badge">{p.format === "video" ? <Play size={16} fill="currentColor" /> : <Images size={16} />}</span>
                 ) : null}
@@ -2316,13 +2390,15 @@ function useLongPress(onLong) {
 }
 
 // Actions on one post, from the viewer's ... button or a long press on a blog tile.
-function PostMenu({ post, own, onClose, onOpen, onEdit, onShare, onDelete }) {
+function PostMenu({ post, own, onClose, onOpen, onEdit, onShare, onDelete, onVisibility }) {
   const [confirming, setConfirming] = useState(false);
+  const [picking, setPicking] = useState(false); // choosing a visibility
+  const [savingVis, runVis] = useBusy();
   const [deleting, runDelete] = useBusy();
   const first = useRef(null);
   // Lifting the finger after the long press that opened this menu clicks whatever is now under it. Ignore that.
   const pressed = useRef(false);
-  useEffect(() => { first.current && first.current.focus(); }, [confirming]);
+  useEffect(() => { first.current && first.current.focus(); }, [confirming, picking]);
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", onKey);
@@ -2343,11 +2419,29 @@ function PostMenu({ post, own, onClose, onOpen, onEdit, onShare, onDelete }) {
               </button>
             </div>
           </div>
+        ) : picking ? (
+          <ul aria-label="Visibility" aria-busy={savingVis}>
+            {VIS_KEYS.map((k, i) => {
+              const Icon = VIS[k].Icon;
+              const on = visOf(post) === k;
+              return (
+                <li key={k}>
+                  <button ref={i === 0 ? first : null} type="button" className="dp-pmenu-vis" aria-pressed={on} disabled={savingVis}
+                    onClick={() => (on ? setPicking(false) : runVis(async () => { if (await onVisibility(post, k)) onClose(); }))}>
+                    <span className="dp-pmenu-vis-i">{Icon ? <Icon size={16} /> : null}</span>
+                    <span><b>{VIS[k].label}</b><small>{VIS[k].hint}</small></span>
+                  </button>
+                </li>
+              );
+            })}
+            <li><button type="button" onClick={() => setPicking(false)}>Back</button></li>
+          </ul>
         ) : (
           <ul>
             <li><button ref={first} type="button" onClick={() => onOpen(post.id)}>Open post</button></li>
-            <li><button type="button" onClick={() => { onClose(); onShare(post); }}>Share</button></li>
+            {visOf(post) !== "private" && <li><button type="button" onClick={() => { onClose(); onShare(post); }}>Share</button></li>}
             {own && <li><button type="button" onClick={() => onEdit(post.id)}>Edit</button></li>}
+            {own && <li><button type="button" onClick={() => setPicking(true)}>Visibility: {VIS[visOf(post)].label}</button></li>}
             {own && <li><button type="button" data-danger onClick={() => setConfirming(true)}>Delete</button></li>}
             <li><button type="button" onClick={onClose}>Cancel</button></li>
           </ul>
@@ -2413,6 +2507,7 @@ function StoryViewer({ posts, index, setIndex, onClose, onMenu, paused, username
         <div className="dp-meta">
           <span className="dp-handle">@{username}</span>
           <span className="dp-time">{lbl.main}, {fmtTime(post.createdAt)}</span>
+          {post.mine && <VisBadge v={visOf(post)} />}
         </div>
         <button type="button" className="dp-icon" aria-label={sound ? "Mute videos" : "Unmute videos"} onClick={() => setSound(!sound)}>
           {sound ? <Volume2 size={19} /> : <VolumeX size={19} />}
@@ -2665,7 +2760,10 @@ export default function App() {
   const [arg, setArg] = useState(() => routeFromPath().arg); // post id, handle or tag
   const postId = view === "post" ? arg : null;
   const setPostId = (id) => setArg(id);
-  const [following, setFollowing] = useState(() => new Set(["nightwire", "paperweight"]));
+  // Handles you follow and handles that follow you; friends are in both. Seed people follow you in PEOPLE.
+  const [following, setFollowing] = useState(() => new Set());
+  const [followers, setFollowers] = useState(() => new Set());
+  const [followBusy, setFollowBusy] = useState(() => new Set()); // handles whose follow is being saved
   const [subs, setSubs] = useState(() => new Set());
   const [tagCounts, setTagCounts] = useState({});
   const [tagPosts, setTagPosts] = useState({}); // tag -> real posts with it, newest first
@@ -2681,6 +2779,7 @@ export default function App() {
   const [story, setStory] = useState(null);
   const [menuPost, setMenuPost] = useState(null); // the post whose action menu is open
   const [editOnOpen, setEditOnOpen] = useState(null); // post id to open straight into Edit
+  const [editingDetail, setEditingDetail] = useState(false); // the post page's post is being edited: comments hide
   useEffect(() => { if (view !== "post") setEditOnOpen(null); }, [view]);
   const [autoplay, setAutoplay] = useState(true);
   const [sound, setSound] = useState(false);
@@ -2796,6 +2895,14 @@ export default function App() {
   useEffect(() => { if (draftOwner) reloadDrafts(); else setDrafts([]); }, [draftOwner]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (!db) { setFollowing(new Set()); setFollowers(new Set()); return; }
+    let live = true;
+    fetchFollows(uid).then((f) => { if (live) { setFollowing(f.following); setFollowers(f.followers); } },
+      (e) => console.error("Couldn't load follows", e));
+    return () => { live = false; };
+  }, [db, uid]);
+
+  useEffect(() => {
     if (!db) { setSubs(new Set()); return; }
     let live = true;
     fetchTagSubs(uid).then((s) => { if (live) setSubs(s); }, (e) => console.error("Couldn't load subscriptions", e));
@@ -2882,12 +2989,31 @@ export default function App() {
   };
   const openTag = (t) => { setStory(null); setArg(t); setView("tag"); pushPath(tagPath(t)); window.scrollTo(0, 0); };
   const goTopics = () => { setArg(null); setView("topics"); pushPath("/topics"); window.scrollTo(0, 0); };
-  const toggleFollow = (h) => {
+  const followsYou = (h) => followers.has(h) || Boolean(person(h)?.followsYou);
+  const toggleFollow = async (h) => {
     if (!authed) { gate("follow people"); return; }
+    if (followBusy.has(h)) return; // the last click is still saving
     const was = following.has(h);
+    const set = (on) => setFollowing((prev) => { const n = new Set(prev); on ? n.add(h) : n.delete(h); return n; });
+    const busy = (on) => setFollowBusy((prev) => { const n = new Set(prev); on ? n.add(h) : n.delete(h); return n; });
+    set(!was);
+    if (db && !person(h)) {
+      busy(true);
+      try { await setFollow(uid, h, !was); }
+      catch (e) { console.error("Couldn't change follow", e); set(was); setToast(errorText(e, was ? "unfollow" : "follow")); return; }
+      finally { busy(false); }
+      // Friends posts appear or go with the friendship: reload their blog in place (the feed and
+      // tag pages reload when opened). Unfollowing drops their friends posts from what's cached now.
+      if (was) {
+        const keep = (p) => !(p.handle === h && visOf(p) === "friends");
+        const lists = (m) => Object.fromEntries(Object.entries(m).map(([k, l]) => [k, l.filter(keep)]));
+        setPosts((l) => l.filter(keep)); setTagPosts(lists);
+        setOnePosts((m) => Object.fromEntries(Object.entries(m).map(([k, p]) => [k, p && !keep(p) ? null : p])));
+      }
+      fetchUserPosts(h, uid).then((list) => setUserPosts((m) => ({ ...m, [h]: list })), (e) => console.error("Couldn't reload posts", e));
+    }
     logAction(was ? "user.unfollow" : "user.follow", { handle: h });
-    setFollowing((prev) => { const n = new Set(prev); was ? n.delete(h) : n.add(h); return n; });
-    setToast(was ? `Unfollowed @${h}` : person(h)?.followsYou ? `You and @${h} are now friends` : `Following @${h}`);
+    setToast(was ? `Unfollowed @${h}` : followsYou(h) ? `You and @${h} are now friends` : `Following @${h}`);
   };
   const toggleSub = async (t) => {
     if (!authed) { gate("subscribe to tags"); return; }
@@ -2919,9 +3045,9 @@ export default function App() {
   const countOf = (p) => (comments[p.id] ? comments[p.id].filter((c) => !c.deleted).length : p.comments ?? 0);
   const commentApi = (postId) => (db && isUuid(postId) ? {
     add: (text, parent) => addComment(uid, postId, text, parent),
-    edit: editComment,
+    edit: (id, text) => editComment(id, text, postId),
     remove: deleteComment,
-    like: (id, on) => likeComment(uid, id, on),
+    like: (id, on) => likeComment(uid, id, on, postId),
   } : null);
   const toggleSave = (post) => {
     const was = saved.has(post.id);
@@ -2931,6 +3057,7 @@ export default function App() {
   };
   const updateComments = (id) => (fn) => setComments((m) => ({ ...m, [id]: fn(m[id] || []) }));
   const share = async (post) => {
+    if (visOf(post) === "private") { setToast("Only you can see this post. Change its visibility to share it."); return; }
     const handle = post.mine && username ? username : post.handle;
     const url = postUrl(handle, post.id);
     if (navigator.share) {
@@ -2956,9 +3083,21 @@ export default function App() {
   // Throws on failure, so the editor stays open with the error.
   const editPost = async (post, patch) => {
     if (supabase && isUuid(post.id)) await updatePost(post.id, patch);
-    logAction("post.edit", { post_id: post.id });
-    patchPost(post.id, (p) => ({ ...p, ...patch, edited: true }));
-    setToast("Post updated");
+    logAction("post.edit", { post_id: post.id, ...(patch.visibility ? { visibility: patch.visibility } : {}) });
+    // Only the words make a post "edited" (updated_at follows title, content and caption).
+    const worded = ["title", "body", "caption"].some((k) => k in patch && (patch[k] || "") !== (post[k] || ""));
+    patchPost(post.id, (p) => ({ ...p, ...patch, edited: p.edited || worded }));
+    setToast(worded || !patch.visibility ? "Post updated" : VIS_TOAST[patch.visibility]);
+  };
+  // From the post menu. Returns true when saved.
+  const setVisibility = async (post, visibility) => {
+    try { if (supabase && isUuid(post.id)) await updatePost(post.id, { visibility }); }
+    catch (e) { console.error("Couldn't change visibility", e); setToast(errorText(e, "change who can see this post")); return false; }
+    logAction("post.visibility", { post_id: post.id, visibility });
+    patchPost(post.id, (p) => ({ ...p, visibility }));
+    setStoryPosts((l) => l.map((p) => (p.id === post.id ? { ...p, visibility } : p)));
+    setToast(VIS_TOAST[visibility]);
+    return true;
   };
   // Real posts go through the API; seed and local-only posts are just removed. Returns true when deleted.
   const removePost = async (post) => {
@@ -2997,7 +3136,7 @@ export default function App() {
       setToast("Uploading");
       try {
         ({ post_id: id } = await publishMediaPost({
-          type: toDbType(p.format), title: p.title, caption: p.caption || null, items: results,
+          type: toDbType(p.format), title: p.title, caption: p.caption || null, visibility: visOf(p), items: results,
           onProgress: ({ done, total }) => { if (total > 1) setToast(`Uploading ${done} of ${total}`); },
         }));
       } catch (e) { console.error("Upload failed", e); logAction("post.create_failed", { format: p.format, code: e.code, error: e.message }); drop(errorText(e, "publish")); return; }
@@ -3015,20 +3154,21 @@ export default function App() {
     settle(true);
     setToast(dev
       ? `Published · ${(bytes / 1e6).toFixed(1)} MB · optimize ${((t1 - t0) / 1000).toFixed(1)}s, upload ${((t2 - t1) / 1000).toFixed(1)}s`
-      : "Published");
+      : visOf(p) === "public" ? "Published" : `Published. ${VIS[visOf(p)].hint}`);
   };
   // On a post page the post fetched on its own wins: it is the freshest. null there means it is gone.
   const feedMatch = view === "post" ? posts.find((p) => String(p.id) === postId && p.status !== "pending_upload") || null : null;
   const current = view !== "post" ? null
     : onePosts[postId] || (onePosts[postId] === null && feedMatch?.remote ? null : feedMatch);
 
-  const groups = groupByDay(posts);
+  // The feed and tag pages list public and friends posts, your own too; the rest are on your profile.
+  const groups = groupByDay(posts.filter(listed));
   const live = posts.filter((p) => p.status !== "pending_upload");
   const handleOf = (p) => (p.mine && username ? username : p.handle);
   const entry = (p) => ({ post: p, username, canAct: authed, onGate: gate, commentCount: countOf(p),
     liked: likedPosts.has(p.id), likes: likesOf(p), onLike: toggleLike, onOpen: openPost,
     onShare: share, saved: saved.has(p.id), onSave: toggleSave, onDelete: removePost, onEdit: editPost });
-  const friends = [...following].filter((h) => person(h)?.followsYou).sort();
+  const friends = [...following].filter(followsYou).sort();
   const showTopics = authed && subs.size > 0;
 
   // A page's real posts come from its own query; seed and just-written posts are added when they match.
@@ -3036,7 +3176,7 @@ export default function App() {
     const local = from.filter((p) => !p.remote && match(p) && !(remote || []).some((q) => q.id === p.id));
     return remote ? [...local, ...remote].sort((a, b) => b.createdAt - a.createdAt) : from.filter(match);
   };
-  const tagPagePosts = view === "tag" ? withLocal(tagPosts[arg], (p) => postTags(p).includes(arg)) : [];
+  const tagPagePosts = view === "tag" ? withLocal(tagPosts[arg], (p) => listed(p) && postTags(p).includes(arg)) : [];
   // Your own blog also shows your posts that are still uploading.
   const theirs = view === "user" ? withLocal(userPosts[arg], (p) => handleOf(p) === arg, authed && arg === username ? posts : live) : [];
   const shownDrafts = drafts.filter((d) => !uploadingDrafts.has(d.id));
@@ -3110,10 +3250,11 @@ export default function App() {
                   <PostEntry key={current.id} detail startEditing={editOnOpen === String(current.id)} post={current} username={username} canAct={authed} onGate={gate}
                     commentCount={countOf(current)} liked={likedPosts.has(current.id)} likes={likesOf(current)} onLike={toggleLike}
                     onOpen={openPost} onShare={share}
-                    saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} onEdit={editPost} />
-                  <Comments list={comments[current.id] || []} update={updateComments(current.id)} api={commentApi(current.id)}
+                    saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} onEdit={editPost}
+                    onEditingChange={setEditingDetail} />
+                  {!editingDetail && <Comments list={comments[current.id] || []} update={updateComments(current.id)} api={commentApi(current.id)}
                     username={username} canAct={authed} onGate={gate} onSignIn={goLogin}
-                    onError={(e, action) => setToast(errorText(e, action))} />
+                    onError={(e, action) => setToast(errorText(e, action))} />}
                 </>
               ) : (
                 <p className="dp-empty">This post isn't available. It may have been deleted.</p>
@@ -3122,10 +3263,10 @@ export default function App() {
           </div>
         ) : view === "user" && !(authed && arg === username) ? (
           <Profile own={false} username={arg} posts={theirs} blog={blog} exists={blogs[arg] !== null} entry={entry}
-            badge={authed && following.has(arg) && person(arg)?.followsYou ? "Friends" : authed && person(arg)?.followsYou ? "Follows you" : null}
-            follow={authed && person(arg) ? (
-              <button type="button" className="dp-follow" aria-pressed={following.has(arg)} onClick={() => toggleFollow(arg)}>
-                {following.has(arg) ? "Following" : person(arg).followsYou ? "Follow back" : "Follow"}
+            badge={authed && following.has(arg) && followsYou(arg) ? "Friends" : authed && followsYou(arg) ? "Follows you" : null}
+            follow={authed && (person(arg) || (arg in blogs && blogs[arg] !== null)) ? (
+              <button type="button" className="dp-follow" aria-pressed={following.has(arg)} aria-busy={followBusy.has(arg)} disabled={followBusy.has(arg)} onClick={() => toggleFollow(arg)}>
+                {following.has(arg) ? "Following" : followsYou(arg) ? "Follow back" : "Follow"}
               </button>
             ) : null}
             onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onMenu={setMenuPost} />
@@ -3187,18 +3328,24 @@ export default function App() {
           onDeleteDraft={(d) => dropDraft(d.id).then(() => setToast("Draft deleted"), (e) => { console.error("Couldn't delete draft", e); setToast("Couldn't delete the draft. Try again."); })}
           onClose={(result) => { setComposing(false); if (result === "saved") setToast("Saved to drafts"); }}
           onPublish={async (p, draftInfo) => {
-            const close = () => { setComposing(false); setView("feed"); pushPath("/"); window.scrollTo(0, 0); };
+            // A post that won't be in the feed lands you on your profile, where it is.
+            const close = () => {
+              setComposing(false);
+              if (listed(p)) { setView("feed"); pushPath("/"); }
+              else { setView("user"); setArg(username); pushPath(`/u/${username}`); }
+              window.scrollTo(0, 0);
+            };
             if (p.format === "text") {
               let saved = {};
               if (supabase) {
-                try { saved = await createTextPost(uid, { title: p.title, body: p.body }); }
+                try { saved = await createTextPost(uid, { title: p.title, body: p.body, visibility: visOf(p) }); }
                 catch (e) { console.error("Publish failed", e); setToast(errorText(e, "publish")); return false; }
               }
               dropDraft(draftInfo.draftId).catch((e) => console.error("Couldn't delete draft", e));
               logAction("post.create", { post_id: saved.id ?? p.id, format: "text" });
               setPosts((ps) => [{ ...p, ...saved, items: [], status: "posted" }, ...ps]);
               setQuota((q) => (q ? { ...q, used: q.used + 1, remaining: Math.max(0, q.remaining - 1) } : q));
-              close(); setToast("Published");
+              close(); setToast(visOf(p) === "public" ? "Published" : `Published. ${VIS[visOf(p)].hint}`);
               return;
             }
             const jobs = p.items.map((it) => it.job);
@@ -3218,7 +3365,8 @@ export default function App() {
       {menuPost && (
         <PostMenu post={menuPost} own={authed && menuPost.mine} onClose={() => setMenuPost(null)}
           onOpen={(id) => menuGo(id)} onEdit={(id) => menuGo(id, { edit: true })} onShare={share}
-          onDelete={async (p) => { const ok = await removePost(p); if (ok) setStory(null); return ok; }} />
+          onDelete={async (p) => { const ok = await removePost(p); if (ok) setStory(null); return ok; }}
+          onVisibility={setVisibility} />
       )}
       {gateMsg && <GateDialog action={gateMsg} onSignIn={goLogin} onClose={() => setGateMsg(null)} />}
       {toast && <div className="dp-toast" role="status">{toast}</div>}

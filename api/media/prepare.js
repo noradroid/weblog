@@ -18,6 +18,7 @@ export const POST = handle(async (request) => {
     p_title: str(body.title, "title"),
     p_caption: str(body.caption, "caption"),
     p_media: body.media,
+    p_visibility: str(body.visibility, "visibility") ?? "public", // checked by the database
   });
   try {
     const media = await Promise.all(result.media.map((row) => signItem(row)));

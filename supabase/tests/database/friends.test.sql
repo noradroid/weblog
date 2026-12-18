@@ -1,6 +1,6 @@
 -- Friends (mutual follows)
 begin;
-select plan(10);
+select plan(11);
 
 -- test helpers (rolled back with the rest of the transaction)
 create schema tests;
@@ -48,7 +48,9 @@ select is((select friends_since from public.user_friends where user_id = '000000
 insert into public.user_connections (user_a_id, user_b_id, relationship) values ('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000001', 'mutes'), ('00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000003', 'follows');
 select is((select count(*)::int from public.user_friends where user_id = '00000000-0000-0000-0000-000000000001'), 1, 'a different relationship back is not a friendship');
 select tests.as_anon();
-select is((select count(*)::int from public.user_friends), 2, 'friend lists are public like follows');
+select is((select count(*)::int from public.user_friends), 0, 'anon sees no friendships');
+select tests.act_as('00000000-0000-0000-0000-000000000003');
+select is((select count(*)::int from public.user_friends), 0, 'others cannot see a friendship they are not in');
 select tests.act_as('00000000-0000-0000-0000-000000000002');
 select lives_ok($$delete from public.user_connections where user_a_id = '00000000-0000-0000-0000-000000000002' and user_b_id = '00000000-0000-0000-0000-000000000001'$$, 'bobby unfollows');
 select is((select count(*)::int from public.user_friends where user_id = '00000000-0000-0000-0000-000000000001'), 0, 'unfollowing ends the friendship');

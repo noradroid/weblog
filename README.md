@@ -7,7 +7,7 @@ frontend/    React + Vite app, on mock data for now
 supabase/    config, migrations, pgTAP tests (the whole backend schema as code)
 ```
 
-Status: the database layer and the media bucket are done and tested. The upload Vercel functions (`api/`) and the browser helper (`src/upload.js`) are written. Comments, comment and post likes, tag pages and tag subscriptions read and write Supabase for real posts (`src/social.js`, `src/posts.js`); seed posts keep them in memory. Follows and saves still run on mock data.
+Status: the database layer and the media bucket are done and tested. The upload Vercel functions (`api/`) and the browser helper (`src/upload.js`) are written. Comments, comment and post likes, tag pages and tag subscriptions read and write Supabase for real posts (`src/social.js`, `src/posts.js`); seed posts keep them in memory. Follows and friends read and write Supabase (`fetchFollows`, `setFollow` in `src/social.js`). Saves still run on mock data.
 
 ## Frontend
 
@@ -28,7 +28,6 @@ npm run build
 |---|---|
 | `SEED`, `SEED_COMMENTS` | nothing: sample content shown next to real posts while the `show_seed_content` flag is on |
 | Save button | insert / delete on `user_saves` |
-| Follow button, friends list | `follows.sql` (held) |
 
 ### Drafts
 
@@ -40,7 +39,7 @@ The composer saves what you write as a draft, as you go and when it closes. Draf
 
 ### Blogs
 
-`/u/<username>` is a user's blog; Profile in the nav opens your own. The owner's Customise button sets the blog name, description, layout (grid or feed), colour and animation, and every visitor sees the result. The colour defaults to Mist green; light or dark is up to the visitor. Animations (`src/effects.jsx`) are CSS only, play behind the posts, and are hidden for visitors whose system asks for reduced motion. These are real Supabase reads and writes (`src/blog.js`) on `user_blog_settings`, one optional row per user, where no row means defaults. A new customisation option is a new column there. Follows and friends on the page are still mocked.
+`/u/<username>` is a user's blog; Profile in the nav opens your own. The owner's Customise button sets the blog name, description, layout (grid or feed), colour and animation, and every visitor sees the result. The colour defaults to Mist green; light or dark is up to the visitor. Animations (`src/effects.jsx`) are CSS only, play behind the posts, and are hidden for visitors whose system asks for reduced motion. These are real Supabase reads and writes (`src/blog.js`) on `user_blog_settings`, one optional row per user, where no row means defaults. A new customisation option is a new column there. The Follow button and the Friends tab are real (`user_connections`, `user_friends`).
 
 ### Saves
 
@@ -54,9 +53,9 @@ Everything the database needs, as code. No dashboard clicks for the schema.
 supabase/
   config.jsonc        local config + Google sign-in + session limits
   migrations/         deployed: profiles (with username changes), blog settings, posts (media, stats, tags on posts), comments, likes, tag subscriptions, their RLS and functions; storage_* files for the media bucket
-  migrations_hold/    written, not deployed: follows (follows, friends), user_saves, save_folders
-  tests/database/     pgTAP tests for what is deployed (315 checks)
-  tests_hold/         tests for the held migrations (57 checks); outside tests/ so `supabase test db` skips them
+  migrations_hold/    written, not deployed: user_saves, save_folders
+  tests/database/     pgTAP tests for what is deployed
+  tests_hold/         tests for the held migrations; outside tests/ so `supabase test db` skips them
 ```
 
 Schemas: `public` holds the tables and the functions the API calls (`prepare_post`, `verify_media`, `delete_post`, …). `weblog` holds functions only the database calls: trigger functions, tag helpers, `add_media_item`, `confirm_media`, `finalize_post` and `app_setting_int`. `weblog` is not an API schema, so nothing outside the database can call them. New internal functions go in `weblog`.
@@ -110,13 +109,13 @@ npx supabase db push --remote --yes
 
 ### Who can do what
 
-Follows, friends, saves and save folders below are designed and tested but held in `migrations_hold/` (`follows.sql`, `user_saves.sql`, `save_folders.sql`). To deploy one, give the file a new timestamp later than the last applied migration and move its tests from `tests_hold/` to `tests/database/` (`follows.test.sql` and `friends.test.sql`; `user_saves.test.sql`; `save_folders.test.sql`, which replaces `user_saves.test.sql`). `save_folders` needs `user_saves` first. Apply migrations before deploying a frontend that uses them: the app reads `user_profiles.username_changed_at` at sign-in, for example.
+Saves and save folders below are designed and tested but held in `migrations_hold/` (`user_saves.sql`, `save_folders.sql`). To deploy one, give the file a new timestamp later than the last applied migration and move its tests from `tests_hold/` to `tests/database/` (`user_saves.test.sql`; `save_folders.test.sql`, which replaces `user_saves.test.sql`). `save_folders` needs `user_saves` first. Apply migrations before deploying a frontend that uses them: the app reads `user_profiles.username_changed_at` at sign-in, for example.
 
 
 | Caller | Allowed |
 |---|---|
-| anon | read profiles, blog settings, posted posts, media, stats, tags, comments (deleted ones are blank), follows, friends |
-| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; change it at most once every 14 days, `weblog.username_change_days`, refused with `PT429` sooner); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private); follow; subscribe to tags (private); `delete_post`, `delete_comment` |
+| anon | read profiles, blog settings, posted public and profile posts (unlisted ones only by id, see Post visibility), their media, stats, tags and comments (deleted ones are blank) |
+| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; change it at most once every 14 days, `weblog.username_change_days`, refused with `PT429` sooner); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private); follow; see their own follows, followers and friends (not other users'); subscribe to tags (private); `delete_post`, `delete_comment` |
 | service_role (Vercel functions) | `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post`, `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
 
 Allowed values for `type`, `status`, `kind` and `relationship` are plain text, checked in code (`prepare_post` checks type, kind and mime).
@@ -167,9 +166,27 @@ Swapping a file in a posted post: `replace_media` creates a hidden pending row i
 
 Abandoning a post that never finished uploading: `discard_pending_post` soft-deletes the post and its media rows and returns every key, so the caller deletes the objects from the bucket immediately and then calls `mark_media_purged`. On reopen the client reads its own `pending_upload` post (the owner can select it), reopens the composer on it and asks only for the files not yet confirmed.
 
+### Post visibility
+
+`posts.visibility` says where a post shows. The author always sees all of their posts, with an icon on the ones that aren't public.
+
+| Value | UI label | Feed and tag pages | Author's profile | Its link |
+|---|---|---|---|---|
+| `public` | Show in feed | yes | yes | yes |
+| `friends` | Friends only | friends only | friends only | friends only |
+| `profile` | Hide from feed | no | yes | yes |
+| `unlisted` | Hide from feed and profile | no | no | yes |
+| `private` | Only me | no | no | author only |
+
+A friend is someone you follow who follows you back (`user_friends`); unfollowing ends it, and with it access to friends posts. For friends, a friends post shows like a public one; for everyone else it doesn't exist.
+
+The feed, tag pages and Topics counts ask for `visibility in (public, friends)`. What keeps friends, unlisted and private posts from being listed is RLS (`posts_select`): a friends post is readable by the author's friends only, a private post by the author only, and an unlisted one is readable only in a request that names it in the `x-post-id` header, so knowing the id is what opens it. Media, stats, tags and comments are read through a check that the caller can see the post, so they follow. Requests about one post send the header (`forPost` in `src/posts.js`): the post page, its comments, adding a comment, and likes on the post or its comments.
+
+The author sets visibility in the composer, in the post editor, or from the post menu. It's a plain update, and it doesn't make a post show "edited". Media files stay in the public bucket: no listing shows a hidden post's files, but anyone who already has a file's URL can still open it.
+
 ### Friends and tags
 
-- **Friends** are two users who follow each other. `user_friends` is a view over `user_connections` (one row per direction, with `friends_since` = the later follow), so there is nothing to keep in sync. Unfollowing ends the friendship. Friend lists are public, like follows.
+- **Friends** are two users who follow each other. `user_friends` is a view over `user_connections` (one row per direction, with `friends_since` = the later follow), so there is nothing to keep in sync. Unfollowing ends the friendship. Follows and friendships are private to the two users in them: `user_connections_select` shows you rows where you are user A, and follows where you are user B, so nobody can list who other people follow or are friends with.
 - **Tags** on a post are the `#words` in its title, text or caption. There is no way to add one by hand. Triggers clean them (any script, 1 to 30 characters, letters, digits, marks, emoji and `_`; no whitespace of any width, punctuation, `$ + < = > ^ ` | ~` or invisible characters such as zero-width space, word joiner, BOM, soft hyphen, bidi controls and Hangul fillers; zero-width joiner and non-joiner only inside a tag; stored as Unicode NFC lowercase, no repeats; character rules come from the ICU collation, not the server locale) and write the result to `post_tags`, which clients can read but never write. At most 10 per post: title first, then text or caption, in order; #words past the 10th are ignored. A `#` inside a word, after `/` (URL fragment) or in `&#` is not a tag.
 - **Tag subscriptions** live in `user_tag_subscriptions (user_id, tag, created_at)`, private to the user. Subscribing to a tag nobody has used yet is allowed.
 - A tag page is `posts` filtered by `post_tags.tag`; Topics is the user's subscriptions with a post count each.
