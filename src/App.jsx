@@ -49,7 +49,7 @@ const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400&family=Public+Sans:wght@400;500;600&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Instrument+Sans:wght@400;500;600&display=swap');
 
 .dp{--serif:'Literata',Georgia,serif;--display:'Literata',Georgia,serif;--sans:'Public Sans',system-ui,-apple-system,'Segoe UI',sans-serif;--title:26px;
-  --r-btn:6px;--r-md:6px;--r-lg:12px;--post-pad:40px;--prose:20px;
+  --r-btn:6px;--r-md:6px;--r-lg:12px;--post-pad:40px;--prose:18px;
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--rail:112px;--gap:24px;position:relative;min-height:100vh;background:var(--bg);color:var(--ink);
   font-family:var(--sans);font-size:16px;line-height:1.5;-webkit-font-smoothing:antialiased}
 .dp[data-theme="light"]{--bg:var(--p-bg);--ink:var(--p-ink);--accent:var(--p-ac);--danger:#c4261d;color-scheme:light}
@@ -96,8 +96,6 @@ const CSS = `
 /* feed */
 .dp-note{padding:var(--s4) 0 0;color:var(--ink2);font-size:15px}
 .dp-textlink{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
-.dp-prompt{display:block;width:100%;padding:var(--s5) 0;font-family:var(--display);font-style:italic;font-size:23px;color:var(--ink3)}
-.dp-prompt:hover{color:var(--ink2)}
 .dp-tabs{display:flex;gap:var(--s5);overflow-x:auto;scrollbar-width:none;border-bottom:1px solid var(--rule)}
 .dp-tabs::-webkit-scrollbar{display:none}
 .dp-tab{flex:none;padding:var(--s3) 0;margin-bottom:-1px;font-size:15px;color:var(--ink3);border-bottom:2px solid transparent;white-space:nowrap}
@@ -380,6 +378,25 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-chips button{display:inline-flex;align-items:center;gap:var(--s2);padding:var(--s1) var(--s3);border:1px solid var(--rule);border-radius:var(--r-btn);font-size:14px}
 .dp-chips button[aria-checked="true"]{border-color:var(--ink);font-weight:600}
 .dp-blog-ed .dp-gate-bar{margin-top:0}
+.dp-set-title{padding:var(--s3) 0 var(--s2)}
+.dp-set-sec{padding-top:var(--s6)}
+.dp-set-h{font-size:13px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:var(--s3)}
+.dp-set-note{font-size:14px;color:var(--ink2);margin-bottom:var(--s3)}
+.dp-feedtags{padding:var(--s5) 0 var(--s4)}
+.dp-feedtags>.dp-chips{display:contents}
+.dp .dp-feedtags-more{border-style:dashed;color:var(--ink2)}
+.dp-author{display:grid;gap:var(--s3);padding:var(--s6) 0 var(--s4)}
+.dp-author-h{display:flex;justify-content:space-between;align-items:flex-start;gap:var(--s4)}
+.dp-author-k{font-size:13px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:var(--s1)}
+.dp-author-name{font-family:var(--display);font-size:24px;font-weight:600;line-height:1.2;text-align:left;overflow-wrap:anywhere}
+.dp-author-name:hover{text-decoration:underline;text-underline-offset:3px}
+.dp-author .dp-blog-desc{margin-top:0}
+.dp-pn{display:grid;grid-template-columns:1fr 1fr;gap:var(--s4);padding:var(--s4) 0 var(--s5);border-bottom:1px solid var(--rule)}
+.dp-pn a{display:grid;gap:2px;min-width:0;color:inherit;text-decoration:none}
+.dp-pn span{font-size:13px;color:var(--ink3)}
+.dp-pn b{font-family:var(--display);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dp-pn a:hover b{text-decoration:underline;text-underline-offset:3px}
+.dp-pn-new{grid-column:2;text-align:right}
 .dp-blog-err{color:var(--danger);font-size:14px}
 .dp-ink3{color:var(--ink3);font-size:15px;margin-top:var(--s1)}
 .dp-setting{display:flex;justify-content:space-between;align-items:center;gap:var(--s4);padding:var(--s4) 0;border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);font-size:15px;cursor:pointer;position:relative}
@@ -482,13 +499,13 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-status{font-size:14px;color:var(--ink3);min-height:21px}
 .dp-handle-row{display:flex;align-items:baseline;gap:var(--s4);font-size:16px}
 .dp-handle-ed{display:grid;gap:var(--s2)}
-.dp-blog-ed .dp-handle-in{font-size:20px;border-bottom-width:1px;padding:var(--s1) 0}
-.dp-blog-ed .dp-handle-in input{border:0;padding:0;font-size:inherit}
+.dp :is(.dp-blog-ed,.dp-set-sec) .dp-handle-in{font-size:20px;border-bottom-width:1px;padding:var(--s1) 0}
+.dp :is(.dp-blog-ed,.dp-set-sec) .dp-handle-in input{border:0;padding:0;font-size:inherit}
 .dp-handle-note{font-size:14px;color:var(--ink2);max-width:36em}
 .dp-status:is([data-state="taken"],[data-state="reserved"],[data-state="invalid"],[data-state="unchecked"],[data-state="unsaved"]){color:var(--danger)}
 .dp-auth .dp-primary{height:50px;border-radius:var(--r-btn);font-size:16px}
 
- .dp[data-look="zine"]{--serif:'Instrument Sans',system-ui,sans-serif;--display:'Bricolage Grotesque',system-ui,sans-serif;--sans:'Instrument Sans',system-ui,sans-serif;--title:34px;--post-pad:var(--s4);--prose:17px}
+ .dp[data-look="zine"]{--serif:'Instrument Sans',system-ui,sans-serif;--display:'Bricolage Grotesque',system-ui,sans-serif;--sans:'Instrument Sans',system-ui,sans-serif;--title:34px;--post-pad:var(--s4);--prose:16px}
 @media (min-width:760px){
   .dp[data-look="journal"] .dp-row,.dp[data-look="journal"] .dp-day{display:block}
   .dp[data-look="journal"] .dp-top-in,.dp[data-look="journal"] .dp-wrap{max-width:688px}
@@ -721,11 +738,11 @@ const postPath = (handle, id) => (handle ? `/u/${handle}/${id}` : `/p/${id}`);
 const postUrl = (handle, id) => `${window.location.origin}${postPath(handle, id)}`;
 // Each history entry made here carries its depth in the app (idx) and, once you leave it, where you
 // had scrolled to, so Back can go to the page you came from and land where you were.
-const pushPath = (path) => {
+const pushPath = (path, extra = {}) => {
   try {
     const st = window.history.state || {};
     window.history.replaceState({ ...st, scroll: window.scrollY }, "");
-    window.history.pushState({ idx: (st.idx ?? 0) + 1 }, "", path);
+    window.history.pushState({ idx: (st.idx ?? 0) + 1, ...extra }, "", path);
   } catch { /* sandboxed preview */ }
 };
 const canGoBack = () => (window.history.state?.idx ?? 0) > 0;
@@ -758,7 +775,7 @@ function pop(el, kind) {
   el.setAttribute("data-pop", kind);
 }
 
-// /u/:handle/:id and /p/:id post, /u/:handle profile, /t/:tag tag page, /topics subscribed tags, /activity inbox
+// /u/:handle/:id and /p/:id post, /u/:handle profile, /t/:tag tag page, /activity inbox, /settings your settings
 function routeFromPath() {
   const p = window.location.pathname;
   let m;
@@ -766,7 +783,7 @@ function routeFromPath() {
   if ((m = /^\/u\/[a-z0-9._]{3,30}\/([^/]+)\/?$/.exec(p))) return { view: "post", arg: m[1] };
   if ((m = /^\/u\/([a-z0-9._]{3,30})\/?$/.exec(p))) return { view: "user", arg: m[1] };
   if ((m = /^\/t\/([^/]+)\/?$/.exec(p))) { try { return { view: "tag", arg: normTag(decodeURIComponent(m[1])) }; } catch { /* bad escape */ } }
-  if (/^\/topics\/?$/.test(p)) return { view: "topics", arg: null };
+  if (/^\/settings\/?$/.test(p)) return { view: "settings", arg: null };
   if (/^\/activity\/?$/.test(p)) return { view: "activity", arg: null };
   return { view: "feed", arg: null };
 }
@@ -1467,7 +1484,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
           <span className="dp-ico"><Heart size={18} fill={liked ? "currentColor" : "none"} /></span>{likes}
         </button>
         <button type="button" className="dp-act" aria-label={`Comments, ${commentCount}`}
-          onClick={() => (detail ? document.getElementById("comments")?.scrollIntoView({ behavior: "smooth" }) : onOpen(post.id))}>
+          onClick={() => (detail ? document.getElementById("comments")?.scrollIntoView({ behavior: "smooth" }) : onOpen(post.id, { comments: true }))}>
           <MessageCircle size={18} />{commentCount}
         </button>
         <button type="button" className="dp-act" aria-pressed={saved} aria-label={saved ? "Saved" : "Save"}
@@ -1549,13 +1566,13 @@ function Comments({ list, loaded, update, api, username, canAct, onGate, onSignI
   useEffect(() => {
     const hash = window.location.hash;
     const m = /^#c-(.+)$/.exec(hash);
-    if (!loaded || !m || jumped.current === hash) return;
+    if (!loaded || (!m && hash !== "#comments") || jumped.current === hash) return;
     jumped.current = hash;
     if (window.history.state?.scroll != null) return;
-    const id = m[1]; // not decoded: ids are UUIDs, and a bad escape would throw
+    const id = m?.[1]; // not decoded: ids are UUIDs, and a bad escape would throw
     const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     requestAnimationFrame(() => {
-      const el = document.getElementById(`c-${id}`);
+      const el = id ? document.getElementById(`c-${id}`) : null;
       (el || document.getElementById("comments"))?.scrollIntoView({ block: el ? "center" : "start", behavior: smooth ? "smooth" : "auto" });
       if (el) setFlash(id);
     });
@@ -2152,36 +2169,128 @@ function TagPage({ tag, posts, subscribed, onSubscribe, entry }) {
   );
 }
 
-// The tags you subscribe to. Open one to read only its posts, or unsubscribe.
-function Topics({ subs, count, onUnsubscribe }) {
+// Your account and how the app works for you. How your blog looks to readers is in Customise.
+function SettingsPage({ uid, handleField, autoplay, setAutoplay, subs, count, onUnsubscribe, onLogout, onBack, onError }) {
   const nav = React.useContext(Nav);
-  const rows = [...subs].map((t) => ({ t, n: count(t) })).sort((a, b) => a.t.localeCompare(b.t));
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  const notifyRef = useRef(null);
+  const closeNotify = React.useCallback(() => { setNotifyOpen(false); notifyRef.current?.focus(); }, []);
+  const topics = [...subs].map((t) => ({ t, n: count(t) })).sort((a, b) => a.t.localeCompare(b.t));
   return (
     <div className="dp-row">
       <div className="dp-main">
-        <div className="dp-prof-h">
-          <div>
-            <h1 className="dp-handle-lg">Topics</h1>
-            <p className="dp-ink3">Tags you subscribe to. Open one to read only its posts.</p>
-          </div>
-        </div>
-        {rows.length === 0 ? (
-          <p className="dp-empty">You're not subscribed to any tags. Tap a #tag on any post, then Subscribe.</p>
-        ) : (
+        <button type="button" className="dp-back" onClick={onBack}><ArrowLeft size={16} />Your blog</button>
+        <h1 className="dp-handle-lg dp-set-title">Settings</h1>
+        <section className="dp-set-sec" aria-labelledby="set-account">
+          <h2 className="dp-set-h" id="set-account">Account</h2>
+          {handleField}
+        </section>
+        <section className="dp-set-sec" aria-labelledby="set-reading">
+          <h2 className="dp-set-h" id="set-reading">Reading</h2>
+          <label className="dp-setting">
+            <span>Play videos automatically when viewing posts</span>
+            <input type="checkbox" role="switch" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
+            <i className="dp-switch" aria-hidden="true" />
+          </label>
+        </section>
+        <section className="dp-set-sec" aria-labelledby="set-notify">
+          <h2 className="dp-set-h" id="set-notify">Notifications</h2>
           <ul className="dp-list">
-            {rows.map((r) => (
-              <li className="dp-li" key={r.t}>
-                <button type="button" className="dp-li-main" onClick={() => nav.openTag(r.t)}>
-                  <b>#{r.t}</b>
-                  <span>{plural(r.n, "post")}</span>
-                </button>
-                <button type="button" className="dp-quiet" onClick={() => onUnsubscribe(r.t)}>Unsubscribe</button>
-              </li>
-            ))}
+            <li className="dp-li">
+              <button type="button" className="dp-li-main" ref={notifyRef} onClick={() => setNotifyOpen(true)}>
+                <b>Notify me about</b>
+                <span>Likes, mentions and new followers</span>
+              </button>
+            </li>
           </ul>
-        )}
+        </section>
+        <section className="dp-set-sec" aria-labelledby="set-topics">
+          <h2 className="dp-set-h" id="set-topics">Topics</h2>
+          <p className="dp-set-note">Tags you subscribe to appear as filters at the top of your feed.</p>
+          {topics.length === 0 ? (
+            <p className="dp-set-note">You're not subscribed to any tags. Tap a #tag on any post, then Subscribe.</p>
+          ) : (
+            <ul className="dp-list">
+              {topics.map((r) => (
+                <li className="dp-li" key={r.t}>
+                  <button type="button" className="dp-li-main" onClick={() => nav.openTag(r.t)}>
+                    <b>#{r.t}</b>
+                    <span>{plural(r.n, "post")}</span>
+                  </button>
+                  <button type="button" className="dp-quiet" onClick={() => onUnsubscribe(r.t)}>Unsubscribe</button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="dp-set-sec">
+          <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
+        </section>
       </div>
+      {notifyOpen && <NotifyDialog uid={uid} onError={onError} onClose={closeNotify} />}
     </div>
+  );
+}
+
+// Your subscribed tags above the feed: All, or one tag's posts. The first few show, then See all;
+// the chosen tag always shows.
+const FEED_TOPICS_SHOWN = 5;
+function FeedTopics({ subs, value, onChange }) {
+  const [all, setAll] = useState(false);
+  const tags = [...subs].sort((a, b) => a.localeCompare(b));
+  const capped = !all && tags.length > FEED_TOPICS_SHOWN;
+  const shown = capped ? tags.slice(0, FEED_TOPICS_SHOWN) : tags;
+  if (capped && value && !shown.includes(value)) shown.push(value);
+  return (
+    <div className="dp-chips dp-feedtags">
+      <div className="dp-chips" role="radiogroup" aria-label="Filter by topic">
+        <button type="button" role="radio" aria-checked={!value} onClick={() => onChange(null)}>All</button>
+        {shown.map((t) => (
+          <button key={t} type="button" role="radio" aria-checked={value === t} onClick={() => onChange(t)}>#{t}</button>
+        ))}
+      </div>
+      {tags.length > FEED_TOPICS_SHOWN && (
+        <button type="button" className="dp-feedtags-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? "Show less" : `See all ${tags.length}`}
+        </button>
+      )}
+    </div>
+  );
+}
+
+const postLabel = (p) => p.title || firstLine(plainText(p.body)) || firstLine(p.caption) || "Untitled";
+
+// Under a post on its own page: who wrote it, and their newer and older posts.
+function AuthorCard({ handle, blog, follow }) {
+  const nav = React.useContext(Nav);
+  return (
+    <section className="dp-author" aria-label="About the author">
+      <div className="dp-author-h">
+        <div>
+          <p className="dp-author-k">Written by</p>
+          <button type="button" className="dp-author-name" onClick={() => nav.openUser(handle)}>{blog?.name || `@${handle}`}</button>
+          {blog?.name && blog.name !== `@${handle}` && <p className="dp-ink3">@{handle}</p>}
+        </div>
+        {follow}
+      </div>
+      {blog?.description && <p className="dp-blog-desc">{blog.description}</p>}
+    </section>
+  );
+}
+
+function PrevNext({ newer, older, handle, onOpen }) {
+  if (!newer && !older) return null;
+  const link = (p, label, cls) => (
+    <a className={cls} href={postPath(handle, p.id)}
+      onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return; e.preventDefault(); onOpen(p.id); }}>
+      <span>{label}</span><b>{postLabel(p)}</b>
+    </a>
+  );
+  return (
+    <nav className="dp-pn" aria-label="More from this blog">
+      {older && link(older, "← Previous", "dp-pn-old")}
+      {newer && link(newer, "Next →", "dp-pn-new")}
+    </nav>
   );
 }
 
@@ -2406,8 +2515,8 @@ function NotifyDialog({ uid, onError, onClose }) {
 }
 
 // --------------------------------------------------------------- profile ----
-// One profile layout for everyone. Your own adds Log out, the Friends tab and the autoplay
-// setting; someone else's adds a Follow button when you are signed in.
+// One profile layout for everyone. Your own adds Settings and the Friends tab;
+// someone else's adds a Follow button when you are signed in.
 // The blog's settings (name, description, layout, palette, effect) come from user_blog_settings;
 // your own has a Customise panel that previews changes on the page before saving.
 const draftTitle = (d) => {
@@ -2446,7 +2555,7 @@ function Tile({ label, onOpen, onMenu, children }) {
   return <button type="button" className="dp-tile" aria-label={label} onClick={onOpen} {...press}>{children}</button>;
 }
 
-function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BLOG, exists = true, entry, onPreview, onSaveBlog, handleField, autoplay, setAutoplay, onOpen, onMenu, onLogout, onWrite, friends = [], postCountOf }) {
+function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BLOG, exists = true, entry, onPreview, onSaveBlog, onOpen, onMenu, onSettings, onWrite, friends = [], postCountOf }) {
   const [tab, setTab] = useState("posts");
   const [editing, setEditing] = useState(false);
   const nav = React.useContext(Nav);
@@ -2467,11 +2576,11 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
           {own
             ? <div className="dp-prof-a">
                 {!editing && <button type="button" className="dp-quiet" onClick={() => setEditing(true)}>Customise</button>}
-                <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
+                <button type="button" className="dp-quiet" onClick={onSettings}>Settings</button>
               </div>
             : follow}
         </div>
-        {own && editing && <BlogEditor username={username} blog={blog} onPreview={onPreview} onSave={onSaveBlog} onClose={() => setEditing(false)} handleField={handleField} />}
+        {own && editing && <BlogEditor username={username} blog={blog} onPreview={onPreview} onSave={onSaveBlog} onClose={() => setEditing(false)} />}
         {own && <div className="dp-ptabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === "posts"} onClick={() => setTab("posts")}>Posts</button>
           <button type="button" role="tab" aria-selected={tab === "friends"} onClick={() => setTab("friends")}>Friends {friends.length}</button>
@@ -2492,11 +2601,6 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
             </ul>
           )
         ) : (<>
-        {own && <label className="dp-setting">
-          <span>Play videos automatically when viewing posts</span>
-          <input type="checkbox" role="switch" checked={autoplay} onChange={(e) => setAutoplay(e.target.checked)} />
-          <i className="dp-switch" aria-hidden="true" />
-        </label>}
         {asFeed ? null : posts.length === 0 ? (
           own ? (
             <div className="dp-empty">
@@ -2596,7 +2700,7 @@ function Chips({ label, options, value, onChange, render = (o) => o.name }) {
   );
 }
 
-function BlogEditor({ username, blog, onPreview, onSave, onClose, handleField }) {
+function BlogEditor({ username, blog, onPreview, onSave, onClose }) {
   const [d, setD] = useState(() => ({ name: blog.name || "", description: blog.description || "", layout: blog.layout, palette: blog.palette, effect: blog.effect }));
   const [err, setErr] = useState(null);
   const [saving, run] = useBusy();
@@ -2609,7 +2713,6 @@ function BlogEditor({ username, blog, onPreview, onSave, onClose, handleField })
   });
   return (
     <div className="dp-blog-ed">
-      {handleField}
       <label>
         <span className="dp-fl">Blog name<span>{d.name.length}/{NAME_MAX}</span></span>
         <input value={d.name} maxLength={NAME_MAX} placeholder={`@${username}`} onChange={(e) => set({ name: e.target.value })} />
@@ -3172,7 +3275,7 @@ export default function App() {
       return showSeed ? [...rest, ...SEED].sort((a, b) => b.createdAt - a.createdAt) : rest;
     });
   }, [showSeed]);
-  const [view, setView] = useState(() => routeFromPath().view); // feed | post | user | tag | topics | activity (your profile is user with your handle)
+  const [view, setView] = useState(() => routeFromPath().view); // feed | post | user | tag | activity | settings (your profile is user with your handle)
   const [arg, setArg] = useState(() => routeFromPath().arg); // post id, handle or tag
   const postId = view === "post" ? arg : null;
   const setPostId = (id) => setArg(id);
@@ -3213,15 +3316,22 @@ export default function App() {
   // The blog this page shows, if any: it sets the page's palette and effect for every visitor.
   const blogHandle = view === "user" ? arg : null;
   const ownBlog = authed && blogHandle === username;
+  // On a post page, whose post it is: their blog and posts load for the card and links under it.
+  const authorPost = view === "post" ? onePosts[arg] || posts.find((p) => String(p.id) === arg && p.status !== "pending_upload") : null;
+  const authorHandle = authorPost ? (authorPost.mine && username ? username : authorPost.handle) : null;
+  const blogFor = blogHandle || authorHandle;
+  const postsFor = view === "user" ? arg : authorHandle;
+  const [feedTag, setFeedTag] = useState(null); // the subscribed tag the feed shows, or null for all posts
+  const tagFor = view === "tag" ? arg : view === "feed" && feedTag && subs.has(feedTag) ? feedTag : null;
 
   useEffect(() => {
-    if (!blogHandle || blogHandle in blogs) return;
+    if (!blogFor || blogFor in blogs) return;
     let live = true;
-    (supabase ? fetchBlog(blogHandle) : Promise.resolve(DEFAULT_BLOG)).then(
-      (b) => { if (live) setBlogs((m) => ({ ...m, [blogHandle]: b })); },
-      (e) => { console.error("Couldn't load blog", e); if (live) setBlogs((m) => ({ ...m, [blogHandle]: DEFAULT_BLOG })); });
+    (supabase ? fetchBlog(blogFor) : Promise.resolve(DEFAULT_BLOG)).then(
+      (b) => { if (live) setBlogs((m) => ({ ...m, [blogFor]: b })); },
+      (e) => { console.error("Couldn't load blog", e); if (live) setBlogs((m) => ({ ...m, [blogFor]: DEFAULT_BLOG })); });
     return () => { live = false; };
-  }, [blogHandle, blogs]);
+  }, [blogFor, blogs]);
 
   useEffect(() => {
     const name = blogHandle && (blogs[blogHandle]?.name || `@${blogHandle}`);
@@ -3295,15 +3405,15 @@ export default function App() {
     return () => { live = false; };
   }, [view, arg, uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // A blog's posts, fetched each time it opens.
+  // A blog's posts, fetched each time it opens, and the author's on a post page (for Newer and Older).
   useEffect(() => {
-    if (view !== "user" || !supabase || !arg) return;
+    if (!postsFor || !supabase) return;
     let live = true;
-    fetchUserPosts(arg, uid).then(
-      (list) => { if (!live) return; setUserPosts((m) => ({ ...m, [arg]: list })); addLiked(list); },
-      (e) => { console.error("Couldn't load posts", e); if (live) { setUserPosts((m) => ({ ...m, [arg]: m[arg] || [] })); setToast(errorText(e, "load posts")); } });
+    fetchUserPosts(postsFor, uid).then(
+      (list) => { if (!live) return; setUserPosts((m) => ({ ...m, [postsFor]: list })); addLiked(list); },
+      (e) => { console.error("Couldn't load posts", e); if (live) { setUserPosts((m) => ({ ...m, [postsFor]: m[postsFor] || [] })); if (view === "user") setToast(errorText(e, "load posts")); } });
     return () => { live = false; };
-  }, [view, arg, uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, postsFor, uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Drafts belong to the signed-in account.
   const draftOwner = authed ? uid || username : null;
@@ -3335,18 +3445,18 @@ export default function App() {
     return () => { live = false; };
   }, [view, arg, uid]);
 
-  // Real posts with a tag, fetched each time its page opens.
+  // Real posts with a tag, fetched each time its page opens or the feed is filtered to it.
   useEffect(() => {
-    if (view !== "tag" || !supabase || !arg) return;
+    if (!tagFor || !supabase) return;
     let live = true;
-    fetchPostsByTag(arg, uid).then(
-      (list) => { if (!live) return; setTagPosts((m) => ({ ...m, [arg]: list })); addLiked(list); },
-      (e) => { console.error("Couldn't load tag", e); if (live) { setTagPosts((m) => ({ ...m, [arg]: m[arg] || [] })); setToast(errorText(e, "load this tag")); } });
+    fetchPostsByTag(tagFor, uid).then(
+      (list) => { if (!live) return; setTagPosts((m) => ({ ...m, [tagFor]: list })); addLiked(list); },
+      (e) => { console.error("Couldn't load tag", e); if (live) { setTagPosts((m) => ({ ...m, [tagFor]: m[tagFor] || [] })); setToast(errorText(e, "load this tag")); } });
     return () => { live = false; };
-  }, [view, arg, uid]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [view, tagFor, uid]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (view !== "topics" || !db || !subs.size) return;
+    if (view !== "settings" || !db || !subs.size) return;
     let live = true;
     fetchTagCounts([...subs]).then((c) => { if (live) setTagCounts(c); }, (e) => console.error("Couldn't load tag counts", e));
     return () => { live = false; };
@@ -3434,10 +3544,13 @@ export default function App() {
   const logout = () => { forgetActivity(); signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const goProfile = () => { setStory(null); setArg(username); setView("user"); pushPath(`/u/${username}`); window.scrollTo(0, 0); };
-  // comment: open the post scrolled to that comment.
-  const openPost = (id, { edit = false, comment = null } = {}) => {
+  // comment: open the post scrolled to that comment; comments: scrolled to the comments.
+  const openPost = (id, { edit = false, comment = null, comments = false } = {}) => {
     setEditOnOpen(edit ? String(id) : null); setPostId(String(id)); setView("post");
-    pushPath(`/p/${id}${comment ? `#c-${comment}` : ""}`); window.scrollTo(0, 0);
+    // Where the post was opened from names the back button.
+    const from = view === "feed" ? "Feed" : view === "tag" ? `#${arg}` : view === "activity" ? "Activity"
+      : view === "user" ? (authed && arg === username ? "My blog" : blogs[arg]?.name || `@${arg}`) : null;
+    pushPath(`/p/${id}${comment ? `#c-${comment}` : comments ? "#comments" : ""}`, from ? { from } : {}); window.scrollTo(0, 0);
   };
   const menuGo = (id, opts) => { setMenuPost(null); setStory(null); openPost(id, opts); };
   const openUser = (h) => {
@@ -3445,7 +3558,7 @@ export default function App() {
     setStory(null); setArg(h); setView("user"); pushPath(`/u/${h}`); window.scrollTo(0, 0);
   };
   const openTag = (t) => { setStory(null); setArg(t); setView("tag"); pushPath(tagPath(t)); window.scrollTo(0, 0); };
-  const goTopics = () => { setArg(null); setView("topics"); pushPath("/topics"); window.scrollTo(0, 0); };
+  const goSettings = () => { setStory(null); setArg(null); setView("settings"); pushPath("/settings"); window.scrollTo(0, 0); };
   const goActivity = () => { setStory(null); setArg(null); setView("activity"); pushPath("/activity"); window.scrollTo(0, 0); };
   const followsYou = (h) => followers.has(h) || Boolean(person(h)?.followsYou);
   const toggleFollow = async (h) => {
@@ -3483,7 +3596,7 @@ export default function App() {
       catch (e) { console.error("Subscribe failed", e); set(was); setToast(errorText(e, was ? "unsubscribe" : "subscribe")); return; }
     }
     logAction(was ? "tag.unsubscribe" : "tag.subscribe", { tag: t });
-    setToast(was ? `Unsubscribed from #${t}` : `Subscribed to #${t}. Find it in Topics.`);
+    setToast(was ? `Unsubscribed from #${t}` : `Subscribed to #${t}. It's now a filter on your feed.`);
   };
   const likesOf = (p) => likeCounts[p.id] ?? p.likes;
   const toggleLike = async (post) => {
@@ -3627,7 +3740,6 @@ export default function App() {
     liked: likedPosts.has(p.id), likes: likesOf(p), onLike: toggleLike, onOpen: openPost,
     onShare: share, saved: saved.has(p.id), onSave: toggleSave, onDelete: removePost, onEdit: editPost });
   const friends = [...following].filter(followsYou).sort();
-  const showTopics = authed && subs.size > 0;
   const showActivity = authed;
 
   // A page's real posts come from its own query; seed and just-written posts are added when they match.
@@ -3639,12 +3751,24 @@ export default function App() {
   // Your own blog also shows your posts that are still uploading.
   const theirs = view === "user" ? withLocal(userPosts[arg], (p) => handleOf(p) === arg, authed && arg === username ? posts : live) : [];
   const shownDrafts = drafts.filter((d) => !uploadingDrafts.has(d.id));
+  const activeTag = authed && feedTag && subs.has(feedTag) ? feedTag : null;
+  const feedTagPosts = activeTag ? withLocal(tagPosts[activeTag], (p) => listed(p) && postTags(p).includes(activeTag)) : [];
+  const author = current ? handleOf(current) : null;
+  const authorPosts = author ? withLocal(userPosts[author], (p) => handleOf(p) === author) : [];
+  const at = current ? authorPosts.findIndex((p) => String(p.id) === String(current.id)) : -1;
+  const newer = at > 0 ? authorPosts[at - 1] : null;
+  const older = at >= 0 ? authorPosts[at + 1] || null : null;
+  const followButton = (h) => (authed && h !== username && (person(h) || (h in blogs && blogs[h] !== null)) ? (
+    <button type="button" className="dp-follow" aria-pressed={following.has(h)} aria-busy={followBusy.has(h)} disabled={followBusy.has(h)} onClick={() => toggleFollow(h)}>
+      {following.has(h) ? "Following" : followsYou(h) ? "Follow back" : "Follow"}
+    </button>
+  ) : null);
   // Loading means waiting on the page's own query. Pages seen before show what they had while they refresh.
   const pageLoading = (authed || guest) && Boolean(supabase) && (
     view === "post" ? !current && isUuid(postId) && !(postId in onePosts)
       : view === "user" ? !(arg in blogs) || !(arg in userPosts)
       : view === "tag" ? !(arg in tagPosts)
-      : (view === "topics" || view === "activity") && authed ? false
+      : (view === "settings" || view === "activity") && authed ? false
       : !feedReady && posts.length === 0);
   const nav = { openUser, openTag };
   const blog = (ownBlog && blogDraft) || (blogHandle && blogs[blogHandle]) || DEFAULT_BLOG;
@@ -3685,12 +3809,11 @@ export default function App() {
             <nav className="dp-nav" aria-label="Main">
               <button type="button" className="dp-link" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
               <button type="button" className="dp-link" onClick={write}>Write</button>
-              {showTopics && <button type="button" className="dp-link" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
               {showActivity && <button type="button" className="dp-link" aria-current={view === "activity" ? "page" : undefined} aria-label={unread ? "Activity, new" : undefined} onClick={goActivity}>
                 Activity{unread && <span className="dp-dot dp-nav-dot" aria-hidden="true" />}
               </button>}
               {authed
-                ? <button type="button" className="dp-link" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>Profile</button>
+                ? <button type="button" className="dp-link" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>My blog</button>
                 : <button type="button" className="dp-link" onClick={goLogin}>Sign in</button>}
             </nav>
             <Controls theme={theme} setTheme={setTheme} look={look} setLook={setLook} lockedPalette={onBlog ? blog.palette : null} />
@@ -3704,9 +3827,19 @@ export default function App() {
         ) : view === "post" ? (
           <div className="dp-row">
             <div className="dp-main">
-              <button type="button" className="dp-back" onClick={() => (canGoBack() ? window.history.back() : goFeed())}>
-                <ArrowLeft size={16} />{canGoBack() ? "Back" : "Feed"}
-              </button>
+              {current && !canGoBack() ? (
+                <button type="button" className="dp-back" onClick={() => openUser(author)}>
+                  <ArrowLeft size={16} />{blogs[author]?.name || `@${author}`}
+                </button>
+              ) : current ? (
+                <button type="button" className="dp-back" onClick={() => window.history.back()}>
+                  <ArrowLeft size={16} />{window.history.state?.from || "Back"}
+                </button>
+              ) : (
+                <button type="button" className="dp-back" onClick={() => (canGoBack() ? window.history.back() : goFeed())}>
+                  <ArrowLeft size={16} />{canGoBack() ? "Back" : "Feed"}
+                </button>
+              )}
               {current ? (
                 <>
                   <PostEntry key={current.id} detail startEditing={editOnOpen === String(current.id)} post={current} username={username} canAct={authed} onGate={gate}
@@ -3714,9 +3847,13 @@ export default function App() {
                     onOpen={openPost} onShare={share}
                     saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} onEdit={editPost}
                     onEditingChange={setEditingDetail} />
-                  {!editingDetail && <Comments list={comments[current.id] || []} loaded={Boolean(comments[current.id])} update={updateComments(current.id)} api={commentApi(current.id)}
-                    username={username} canAct={authed} onGate={gate} onSignIn={goLogin}
-                    onError={(e, action) => setToast(errorText(e, action))} />}
+                  {!editingDetail && <>
+                    <AuthorCard handle={author} blog={blogs[author]} follow={followButton(author)} />
+                    <PrevNext newer={newer} older={older} handle={author} onOpen={openPost} />
+                    <Comments list={comments[current.id] || []} loaded={Boolean(comments[current.id])} update={updateComments(current.id)} api={commentApi(current.id)}
+                      username={username} canAct={authed} onGate={gate} onSignIn={goLogin}
+                      onError={(e, action) => setToast(errorText(e, action))} />
+                  </>}
                 </>
               ) : (
                 <p className="dp-empty">This post isn't available. It may have been deleted.</p>
@@ -3726,17 +3863,16 @@ export default function App() {
         ) : view === "user" && !(authed && arg === username) ? (
           <Profile own={false} username={arg} posts={theirs} blog={blog} exists={blogs[arg] !== null} entry={entry}
             badge={authed && following.has(arg) && followsYou(arg) ? "Friends" : authed && followsYou(arg) ? "Follows you" : null}
-            follow={authed && (person(arg) || (arg in blogs && blogs[arg] !== null)) ? (
-              <button type="button" className="dp-follow" aria-pressed={following.has(arg)} aria-busy={followBusy.has(arg)} disabled={followBusy.has(arg)} onClick={() => toggleFollow(arg)}>
-                {following.has(arg) ? "Following" : followsYou(arg) ? "Follow back" : "Follow"}
-              </button>
-            ) : null}
+            follow={followButton(arg)}
             onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onMenu={setMenuPost} />
         ) : view === "tag" ? (
           <TagPage tag={arg} posts={tagPagePosts}
             subscribed={subs.has(arg)} onSubscribe={() => toggleSub(arg)} entry={entry} />
-        ) : view === "topics" && authed ? (
-          <Topics subs={subs} count={(t) => (tagCounts[t] ?? 0) + live.filter((p) => !p.remote && postTags(p).includes(t)).length} onUnsubscribe={toggleSub} />
+        ) : view === "settings" && authed ? (
+          <SettingsPage uid={uid} autoplay={autoplay} setAutoplay={setAutoplay} onLogout={logout} onBack={goProfile}
+            handleField={<HandleField username={username} changedAt={profile?.username_changed_at} isTaken={isUsernameTaken} onRename={renameHandle} />}
+            subs={subs} count={(t) => (tagCounts[t] ?? 0) + live.filter((p) => !p.remote && postTags(p).includes(t)).length} onUnsubscribe={toggleSub}
+            onError={(e, action) => setToast(errorText(e, action))} />
         ) : view === "activity" && authed ? (
           <Activity key={uid} uid={uid} db={db} unread={unread} onRead={markRead}
             onOpenPost={(id, comment) => openPost(id, { comment })}
@@ -3750,45 +3886,46 @@ export default function App() {
                 </p>
               </div>
             )}
-            <div className="dp-row">
-              <div className="dp-main">
-                <button type="button" className="dp-prompt" onClick={authed ? write : goLogin}>
-                  {authed ? "What's on your mind?" : "Sign in to write a post"}
-                </button>
+            {authed && subs.size > 0 && (
+              <div className="dp-row">
+                <div className="dp-main"><FeedTopics subs={subs} value={activeTag} onChange={setFeedTag} /></div>
               </div>
-            </div>
-            {groups.map((g) => (
-              <section className="dp-day" key={g.key}>
-                <div className="dp-daylabel"><b>{g.label.main}</b><span>{g.label.sub}</span></div>
-                <div className="dp-posts">
-                  {g.posts.map((p) => <PostEntry key={p.id} {...entry(p)} />)}
-                </div>
-              </section>
-            ))}
-            {groups.length === 0 && (
-              <div className="dp-row"><p className="dp-main dp-empty">No posts yet.</p></div>
             )}
+            {activeTag ? (
+              supabase && !(activeTag in tagPosts)
+                ? <div className="dp-row"><div className="dp-main dp-loading"><Spinner label="Loading" /></div></div>
+                : <DayFeed posts={feedTagPosts} entry={entry} empty={`No posts with #${activeTag} yet.`} />
+            ) : (<>
+              {groups.map((g) => (
+                <section className="dp-day" key={g.key}>
+                  <div className="dp-daylabel"><b>{g.label.main}</b><span>{g.label.sub}</span></div>
+                  <div className="dp-posts">
+                    {g.posts.map((p) => <PostEntry key={p.id} {...entry(p)} />)}
+                  </div>
+                </section>
+              ))}
+              {groups.length === 0 && (
+                <div className="dp-row"><p className="dp-main dp-empty">No posts yet.</p></div>
+              )}
+            </>)}
           </>
         ) : (
           <Profile username={username} posts={theirs} blog={blog} entry={entry} onPreview={setBlogDraft} onSaveBlog={saveOwnBlog}
-            handleField={<HandleField username={username} changedAt={profile?.username_changed_at} isTaken={isUsernameTaken} onRename={renameHandle} />}
-            autoplay={autoplay} setAutoplay={setAutoplay}
-            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onMenu={setMenuPost} onLogout={logout} onWrite={write}
+            onOpen={(i) => { setStoryPosts(theirs); setStory(i); }} onMenu={setMenuPost} onSettings={goSettings} onWrite={write}
             friends={friends}
             postCountOf={(h) => live.filter((p) => handleOf(p) === h).length} />
         )}
       </main>
 
       <nav className="dp-bottom" aria-label="Main">
-        <button type="button" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
+        {authed
+          ? <button type="button" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>My blog</button>
+          : <button type="button" onClick={goLogin}>Sign in</button>}
         <button type="button" onClick={write}>Write</button>
-        {showTopics && <button type="button" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
         {showActivity && <button type="button" className="dp-nav-act" aria-current={view === "activity" ? "page" : undefined} aria-label={unread ? "Activity, new" : undefined} onClick={goActivity}>
           Activity{unread && <span className="dp-dot dp-nav-dot" aria-hidden="true" />}
         </button>}
-        {authed
-          ? <button type="button" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>Profile</button>
-          : <button type="button" onClick={goLogin}>Sign in</button>}
+        <button type="button" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
       </nav>
 
       {composing && (

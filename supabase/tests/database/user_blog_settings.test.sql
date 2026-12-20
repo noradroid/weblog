@@ -36,7 +36,7 @@ insert into public.user_profiles (id, username) values
 select tests.act_as('00000000-0000-0000-0000-000000000001');
 select lives_ok($$insert into public.user_blog_settings (user_id) values ('00000000-0000-0000-0000-000000000001')$$,
   'user can create own settings');
-select is((select layout from public.user_blog_settings), 'grid', 'layout defaults to grid');
+select is((select layout from public.user_blog_settings), 'feed', 'layout defaults to feed');
 select lives_ok($$insert into public.user_blog_settings (user_id, blog_name, description, layout)
   values ('00000000-0000-0000-0000-000000000001', 'Slow mornings', E'Notes.\nAnd tape decks.', 'feed')
   on conflict (user_id) do update set user_id = excluded.user_id, blog_name = excluded.blog_name,

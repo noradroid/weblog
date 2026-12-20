@@ -3,7 +3,7 @@ import { logAction } from "./log.js";
 
 // How a blog (/u/:handle) looks to everyone who visits it. Stored in user_blog_settings;
 // a user without a row gets these defaults. Same limits as the checks in the database.
-export const DEFAULT_BLOG = { name: null, description: null, layout: "grid", palette: "mist", effect: "none" };
+export const DEFAULT_BLOG = { name: null, description: null, layout: "feed", palette: "mist", effect: "none" };
 export const NAME_MAX = 40;
 export const DESCRIPTION_MAX = 300;
 
