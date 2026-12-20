@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect, useReducer } from "react";
+import React, { useState, useRef, useEffect, useLayoutEffect, useReducer } from "react";
 import {
   Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
@@ -414,15 +414,25 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-story-h .dp-meta{flex:1;min-width:0;padding-left:var(--s1)}
 .dp-story-h .dp-quiet{padding:var(--s2) var(--s3);font-size:14px}
 .dp-stage{position:relative;flex:1;min-height:0;display:flex;justify-content:center}
-.dp-story-body{flex:1;max-width:660px;overflow:auto;padding:var(--s2) var(--s4) var(--s4);display:flex;flex-direction:column;justify-content:center}
+.dp-story-body{flex:1;max-width:660px;overflow:auto;overscroll-behavior:contain;padding:var(--s2) var(--s4) calc(var(--s6) + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column}
+/* Centred while it fits; from the top, scrollable, once it doesn't. */
+.dp-story-text{margin:auto 0}
+.dp-story[data-kind="text"] .dp-story-body[data-more="true"]{-webkit-mask-image:linear-gradient(#000 calc(100% - 64px),transparent);mask-image:linear-gradient(#000 calc(100% - 64px),transparent)}
+.dp-snav{position:absolute;top:50%;z-index:7;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 72%,transparent);color:var(--ink);box-shadow:0 1px 4px rgba(0,0,0,.18);opacity:0;animation:dp-snav-hint 2.6s ease-out .3s;transition:opacity .15s}
+.dp-snav[data-side="left"]{left:max(8px,env(safe-area-inset-left,0px))}
+.dp-snav[data-side="right"]{right:max(8px,env(safe-area-inset-right,0px))}
+.dp-snav:focus-visible{opacity:1}
+@media (hover:hover){.dp-stage:hover .dp-snav{opacity:.85}.dp-snav:hover{opacity:1}}
+@keyframes dp-snav-hint{0%,70%{opacity:.85}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.dp-snav{animation:none}}
+.dp-story[data-kind="media"] .dp-snav{background:rgba(0,0,0,.45);color:#fff}
+.dp-stage,.dp-snav{-webkit-tap-highlight-color:transparent}
+.dp-story .dp-arrow{display:none}
 .dp-story .dp-mv{margin-top:0}
 .dp-story .dp-media img,.dp-story .dp-media video{aspect-ratio:auto;height:min(60vh,600px);object-fit:contain}
 .dp-story .dp-title{font-size:30px;margin:0 0 var(--s3)}
 .dp-story .dp-prose{font-size:21px;margin-top:0}
 .dp-story .dp-caption{margin-top:var(--s3)}
-.dp-zone{position:absolute;width:34%;z-index:5}
-.dp-zone[data-side="left"]{left:0}.dp-zone[data-side="right"]{right:0}
-.dp-hint{text-align:center;font-size:13px;color:var(--ink3);padding:var(--s2) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom,0px))}
 /* media posts fill the screen; header, caption and hint float over the media */
 .dp-story[data-kind="media"]{background:#000;color:#fff}
 .dp-story[data-kind="media"] .dp-shead{position:absolute;top:0;left:0;right:0;z-index:10;padding-top:env(safe-area-inset-top,0px);padding-bottom:var(--s5);background:linear-gradient(rgba(0,0,0,.6),transparent)}
@@ -442,7 +452,6 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-over > *{max-width:640px;margin-left:auto;margin-right:auto}
 .dp-over .dp-title{color:#fff;font-size:24px;margin:0 auto}
 .dp-over .dp-caption{color:rgba(255,255,255,.88);margin-top:var(--s2)}
-.dp-over .dp-hint{color:rgba(255,255,255,.6);padding:var(--s3) 0 0}
 .dp-story-h .dp-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .dp-story-h .dp-meta{overflow:hidden}
 
@@ -2335,22 +2344,6 @@ function BlogEditor({ username, blog, onPreview, onSave, onClose, handleField })
 }
 
 // ---------------------------------------------------------------- viewer ----
-function TapZone({ side, style, onTap }) {
-  const start = useRef(null);
-  return (
-    <div
-      className="dp-zone" data-side={side} style={style}
-      onPointerDown={(e) => { start.current = { x: e.clientX, y: e.clientY, t: Date.now() }; }}
-      onPointerUp={(e) => {
-        const s = start.current;
-        start.current = null;
-        if (!s) return;
-        if (Math.abs(e.clientX - s.x) < 10 && Math.abs(e.clientY - s.y) < 10 && Date.now() - s.t < 500) onTap();
-      }}
-    />
-  );
-}
-
 // Autoplay timing: text by reading time, photos a fixed time, videos until they end
 // (or a fixed time if they aren't playing, e.g. the browser blocked autoplay).
 const READ_WPM = 230;
@@ -2461,16 +2454,48 @@ function StoryViewer({ posts, index, setIndex, onClose, onMenu, paused, username
   const [frac, setFrac] = useState(0);
   const item = isText ? null : post.items[carousel ? slide : 0];
   const count = carousel ? post.items.length : 1;
+  // A text post that doesn't fit, or that you've scrolled, stays up until you move on.
+  const [held, setHeld] = useState(false);
+  const [more, setMore] = useState(false); // text continues below the fold
+  const bodyRef = useRef(null);
   useEffect(() => { setSlide(0); }, [index]);
   useEffect(() => { setVideoPlaying(false); setFrac(0); }, [index, slide]);
-  const hint = carousel ? "Swipe for more. Tap the top or bottom edge to change post." : "Tap the left or right side to move between posts.";
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    if (!isText || !el) { setMore(false); setHeld(false); return; }
+    el.scrollTop = 0;
+    const over = el.scrollHeight > el.clientHeight + 4;
+    setMore(over);
+    setHeld(over);
+  }, [index, isText]);
+  const onBodyScroll = (e) => {
+    const el = e.currentTarget;
+    setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 4);
+    if (el.scrollTop > 0) setHeld(true);
+  };
   const newer = () => setIndex((i) => Math.max(i - 1, 0));
   // Moving past the last post closes the viewer.
   const older = () => (index >= posts.length - 1 ? onClose() : setIndex(index + 1));
   const advance = () => (carousel && slide < post.items.length - 1 ? setSlide(slide + 1) : older());
+  // Back and forward step through a carousel's slides first, then between posts.
+  const back = () => (carousel && slide > 0 ? setSlide(slide - 1) : newer());
+  const atStart = index === 0 && (!carousel || slide === 0);
+
+  // Taps on the outer thirds go back or forward; the middle is left to the post (a video's
+  // play/pause, links). Scrolling text and swiping a carousel aren't clicks, so they still work.
+  const onStageClick = (e) => {
+    if (e.target.closest("a, button, input, textarea, select, summary")) return;
+    if (window.getSelection && String(window.getSelection()).length) return; // selecting text
+    const r = e.currentTarget.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    if (x > 0.3 && x < 0.7) return;
+    e.preventDefault();
+    e.stopPropagation();
+    x <= 0.3 ? back() : advance();
+  };
 
   // How long the current post or slide stays up, or null while a video plays to its end.
-  const ms = !autoplay || paused ? null : isText ? readMs(post) : item?.type === "video" ? (videoPlaying ? null : VIDEO_IDLE_MS) : IMAGE_MS;
+  const ms = !autoplay || paused ? null : isText ? (held ? null : readMs(post)) : item?.type === "video" ? (videoPlaying ? null : VIDEO_IDLE_MS) : IMAGE_MS;
   useEffect(() => {
     if (ms == null) return;
     const t = setTimeout(advance, ms);
@@ -2481,15 +2506,14 @@ function StoryViewer({ posts, index, setIndex, onClose, onMenu, paused, username
   useEffect(() => {
     const onKey = (e) => {
       if (paused) return;
-      if (e.key === "ArrowLeft") newer();
-      else if (e.key === "ArrowRight") older();
+      if (e.key === "ArrowLeft") back();
+      else if (e.key === "ArrowRight") advance();
       else if (e.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  const bands = carousel ? [{ top: 0, height: "22%" }, { bottom: 0, height: "22%" }] : [{ top: 0, bottom: 0 }];
   const lbl = dayLabel(post.createdAt);
 
   return (
@@ -2517,13 +2541,13 @@ function StoryViewer({ posts, index, setIndex, onClose, onMenu, paused, username
       </div>
       </div>
 
-      <div className="dp-stage">
-        <div className="dp-story-body" key={post.id}>
+      <div className="dp-stage" onClickCapture={onStageClick}>
+        <div className="dp-story-body" key={post.id} ref={bodyRef} onScroll={isText ? onBodyScroll : undefined} data-more={more}>
           {isText ? (
-            <>
+            <div className="dp-story-text">
               {post.title && <h3 className="dp-title">{post.title}</h3>}
               <Markdown source={post.body} />
-            </>
+            </div>
           ) : (
             <div className="dp-mv"><MediaView items={post.items} viewer autoplay={autoplay} sound={sound} at={slide} onChange={setSlide} play={play} /></div>
           )}
@@ -2532,14 +2556,12 @@ function StoryViewer({ posts, index, setIndex, onClose, onMenu, paused, username
           <div className="dp-over">
             {post.title && <h3 className="dp-title">{post.title}</h3>}
             {post.caption && <p className="dp-caption">{post.caption}</p>}
-            <p className="dp-hint">{hint}</p>
           </div>
         )}
-        {["left", "right"].flatMap((side) =>
-          bands.map((b, k) => <TapZone key={`${side}${k}`} side={side} style={b} onTap={side === "left" ? newer : older} />))}
+        {/* Shown for a moment when the viewer opens, and on hover with a mouse. */}
+        {!atStart && <button type="button" className="dp-snav" data-side="left" aria-label="Previous" onClick={back}><ChevronLeft size={22} /></button>}
+        <button type="button" className="dp-snav" data-side="right" aria-label={index >= posts.length - 1 && !(carousel && slide < post.items.length - 1) ? "Close" : "Next"} onClick={advance}><ChevronRight size={22} /></button>
       </div>
-
-      {isText && <p className="dp-hint">{hint}</p>}
     </div>
   );
 }
