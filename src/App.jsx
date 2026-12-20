@@ -127,6 +127,9 @@ const CSS = `
 .dp-prose p,.dp-prose ul,.dp-prose ol,.dp-prose blockquote{margin:0 0 .9em}
 .dp-prose ol{list-style:decimal;padding-left:1.5em}
 .dp-prose>:last-child{margin-bottom:0}
+.dp-clamp[data-open="false"]{max-height:calc(6 * 1.62 * var(--prose) + 8px);overflow:hidden}
+@media (min-width:760px){.dp-clamp[data-open="false"]{max-height:calc(12 * 1.62 * var(--prose) + 8px)}}
+.dp-more{margin-top:var(--s2);font-size:15px;font-weight:500;color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px}
 .dp-prose ul{padding-left:1.25em}
 .dp-prose h4{font-size:1.1em;font-weight:600;margin:0 0 .5em}
 .dp-prose a,.dp-url{color:var(--accent);text-decoration:underline;text-underline-offset:3px;text-decoration-thickness:1px;overflow-wrap:anywhere}
@@ -661,11 +664,11 @@ const SEED_COMMENTS = {
 
 // --------------------------------------------------------------- helpers ----
 const fmtTime = (ts) => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(ts));
-// "3 Dec", or "3 Dec 2025" outside this year.
+// "Dec 3", or "Dec 3, 2025" outside this year.
 const fmtDate = (ts) => {
   const d = new Date(ts);
   const year = d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" };
-  return new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", ...year }).format(d);
+  return new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", ...year }).format(d);
 };
 function dayLabel(ts) {
   const d = new Date(ts);
@@ -675,6 +678,10 @@ function dayLabel(ts) {
   const short = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(d);
   if (d.toDateString() === today.toDateString()) return { main: "Today", sub: short };
   if (d.toDateString() === yest.toDateString()) return { main: "Yesterday", sub: short };
+  const weekAgo = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+  if (d < weekAgo) {
+    return { main: fmtDate(ts), sub: new Intl.DateTimeFormat("en-GB", { weekday: "long" }).format(d) };
+  }
   return {
     main: new Intl.DateTimeFormat("en-GB", { weekday: "long" }).format(d),
     sub: fmtDate(ts),
@@ -1389,6 +1396,29 @@ function PostEditor({ post, onSave, onCancel }) {
   );
 }
 
+// Long text in the feed is cut short with Read more, which opens it in place.
+function Clamp({ children }) {
+  const ref = useRef(null);
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || open) return;
+    const check = () => setOver(el.scrollHeight > el.clientHeight + 1);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    if (el.firstElementChild) ro.observe(el.firstElementChild);
+    return () => ro.disconnect();
+  }, [open]);
+  return (
+    <>
+      <div ref={ref} className="dp-clamp" data-open={open} data-over={over}>{children}</div>
+      {over && !open && <button type="button" className="dp-more" onClick={() => setOpen(true)}>Read more</button>}
+    </>
+  );
+}
+
 function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes, onLike, onOpen, onShare, saved, onSave, onDelete, onEdit, detail = false, startEditing = false, onEditingChange }) {
   const [confirming, setConfirming] = useState(false);
   const [editing, setEditing] = useState(startEditing && post.mine && canAct);
@@ -1427,7 +1457,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
       ) : (
         <>
           {post.title && <h3 className="dp-title">{post.title}</h3>}
-          {post.format === "text" ? <Markdown source={post.body} /> : <div className="dp-mv"><MediaView items={post.items} /></div>}
+          {post.format === "text" ? (detail ? <Markdown source={post.body} /> : <Clamp><Markdown source={post.body} /></Clamp>) : <div className="dp-mv"><MediaView items={post.items} /></div>}
           {post.format !== "text" && post.caption && <p className="dp-caption">{linkText(post.caption, `cap${post.id}`)}</p>}
         </>
       )}
@@ -3639,7 +3669,7 @@ export default function App() {
     // Pretend sign-in has no real session, so the database would refuse the write: keep it in memory.
     const stored = db ? await saveBlog(uid, d) : { ...d, name: d.name.trim() || null, description: d.description.trim() || null };
     setBlogs((m) => ({ ...m, [username]: stored }));
-    setToast("Blog saved");
+    setToast("Blog settings saved");
   };
 
   return (
