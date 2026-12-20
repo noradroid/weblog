@@ -23,7 +23,8 @@ jobs:
           version: 3.7.0
       - run: supabase start
       - run: supabase test db
-      - run: supabase db lint --fail-on error
+      # Only our schemas: extensions holds Supabase's own functions, which can fail lint on their side.
+      - run: supabase db lint --schema public,weblog --fail-on error
 
   deploy:
     needs: test
