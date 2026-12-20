@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useReducer } from 
 import {
   Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
-  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause, MoreHorizontal, Lock, EyeOff, Link2, Users,
+  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause, MoreHorizontal, Lock, EyeOff, Link2, Users, Settings,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
 import { startMediaJob } from "./media.js";
@@ -14,6 +14,7 @@ import { fetchPosts, fetchPostsByTag, fetchUserPosts, fetchPost, updatePost, cre
 import { listDrafts, putDraft, deleteDraft, newDraftId } from "./drafts.js";
 import { fetchComments, addComment, editComment, deleteComment, likePost, likeComment, fetchLikedPosts, fetchTagSubs, setTagSub, fetchTagCounts, fetchFollows, setFollow } from "./social.js";
 import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, fetchBlog, saveBlog } from "./blog.js";
+import { hasUnread, fetchNotifications, markAllRead, fetchNotifySettings, saveNotifySetting } from "./notifications.js";
 import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
 
 /*
@@ -514,6 +515,39 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-tile{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .dp-toast{position:fixed;left:50%;transform:translateX(-50%);bottom:80px;z-index:70;background:var(--ink);color:var(--bg);padding:var(--s3) var(--s4);border-radius:var(--r-btn);font-size:14px;font-weight:500}
 @media (min-width:760px){.dp-toast{bottom:var(--s6)}}
+
+/* activity */
+.dp-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);flex:none}
+.dp-nav-dot{margin-left:6px;vertical-align:middle;position:relative;top:-1px}
+.dp-bottom button.dp-nav-act{flex:1.2}
+.dp-acts{display:grid;padding:var(--s1) 0}
+.dp-al{position:relative;display:grid;grid-template-columns:16px minmax(0,1fr) auto;column-gap:var(--s2);padding:var(--s3) var(--s2);margin:0 calc(-1*var(--s2));border-radius:var(--r-md)}
+.dp-al:hover{background:var(--soft)}
+.dp-al-open{position:absolute;inset:0;border-radius:inherit}
+.dp-al>.dp-dot{margin-top:9px}
+.dp-al-body{min-width:0}
+.dp-al-body .dp-handle{position:relative;z-index:1;font-size:inherit}
+.dp-al-what{display:block}
+.dp-al-title{font-family:var(--serif)}
+.dp-al-text{display:block;font-family:var(--serif);font-size:17px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dp-al-time{font-size:14px;color:var(--ink3);padding-top:1px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dp-al-more{border-top:1px solid var(--rule);padding-top:var(--s2)}
+.dp-al-more button{min-height:44px;font-size:15px}
+.dp-al-new{position:sticky;top:68px;z-index:6;height:0;display:flex;justify-content:center;overflow:visible}
+.dp-al-new button{height:40px;padding:0 var(--s4);border-radius:999px;background:var(--ink);color:var(--bg);font-size:14px;font-weight:600;box-shadow:0 2px 10px rgba(0,0,0,.18)}
+.dp-al-new button:hover{opacity:.92}
+@media (min-width:760px){.dp-al-new{top:72px}}
+.dp-al-bar{display:flex;justify-content:flex-end;margin-bottom:calc(-1*var(--s3))}
+.dp-al-bar .dp-icon{width:44px;height:44px}
+.dp-gate.dp-al-set{max-width:420px}
+.dp-al-set-note{font-size:14px;color:var(--ink3);margin:var(--s1) 0 var(--s3)}
+.dp-al-set .dp-setting+.dp-setting{border-top:0}
+/* A comment opened from Activity: scrolled to, with a short background fade. */
+.dp-cs{scroll-margin-top:72px}
+.dp-c{scroll-margin-top:96px}
+.dp-c[data-flash]{margin:0 calc(-1*var(--s2));padding:var(--s2);border-radius:var(--r-md);animation:dp-flash 2.4s ease-out .6s both}
+@keyframes dp-flash{from{background:color-mix(in srgb,var(--accent) 16%,var(--bg))}to{background:transparent}}
+@media (prefers-reduced-motion:reduce){.dp-c[data-flash]{animation-timing-function:steps(1,end)}}
 ` + PALETTE_CSS + EFFECTS_CSS;
 
 // ------------------------------------------------------------------ data ----
@@ -734,7 +768,7 @@ function pop(el, kind) {
   el.setAttribute("data-pop", kind);
 }
 
-// /u/:handle/:id and /p/:id post, /u/:handle profile, /t/:tag tag page, /topics subscribed tags
+// /u/:handle/:id and /p/:id post, /u/:handle profile, /t/:tag tag page, /topics subscribed tags, /activity inbox
 function routeFromPath() {
   const p = window.location.pathname;
   let m;
@@ -743,6 +777,7 @@ function routeFromPath() {
   if ((m = /^\/u\/([a-z0-9._]{3,30})\/?$/.exec(p))) return { view: "user", arg: m[1] };
   if ((m = /^\/t\/([^/]+)\/?$/.exec(p))) { try { return { view: "tag", arg: normTag(decodeURIComponent(m[1])) }; } catch { /* bad escape */ } }
   if (/^\/topics\/?$/.test(p)) return { view: "topics", arg: null };
+  if (/^\/activity\/?$/.test(p)) return { view: "activity", arg: null };
   return { view: "feed", arg: null };
 }
 
@@ -1491,8 +1526,27 @@ function CommentBox({ initial = "", placeholder, submitLabel = "Comment", persis
 }
 
 // api: database calls for a real post; null for seed posts, which only change in memory.
-function Comments({ list, update, api, username, canAct, onGate, onSignIn, onError }) {
+function Comments({ list, loaded, update, api, username, canAct, onGate, onSignIn, onError }) {
   const [replyingTo, setReplyingTo] = useState(null);
+  // #c-<id> in the address (a link from Activity): once comments load, scroll to that comment and
+  // fade its background. A deleted or missing one lands on the comments heading. Not when coming
+  // Back, which returns to where you were.
+  const [flash, setFlash] = useState(null);
+  const jumped = useRef(null);
+  useEffect(() => {
+    const hash = window.location.hash;
+    const m = /^#c-(.+)$/.exec(hash);
+    if (!loaded || !m || jumped.current === hash) return;
+    jumped.current = hash;
+    if (window.history.state?.scroll != null) return;
+    const id = m[1]; // not decoded: ids are UUIDs, and a bad escape would throw
+    const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(() => {
+      const el = document.getElementById(`c-${id}`);
+      (el || document.getElementById("comments"))?.scrollIntoView({ block: el ? "center" : "start", behavior: smooth ? "smooth" : "auto" });
+      if (el) setFlash(id);
+    });
+  }, [loaded, list]);
   const [editing, setEditing] = useState(null);
   const [confirming, setConfirming] = useState(null);
   const [deleting, runDelete] = useBusy();
@@ -1540,7 +1594,7 @@ function Comments({ list, update, api, username, canAct, onGate, onSignIn, onErr
     const handle = c.mine && username ? username : c.handle;
     const isLiked = Boolean(c.liked);
     return (
-      <li className="dp-c" key={c.id}>
+      <li className="dp-c" key={c.id} id={`c-${c.id}`} data-flash={flash === String(c.id) || undefined}>
         <div className="dp-c-meta">
           <HandleLink handle={handle} />
           <span className="dp-time">{relTime(c.createdAt)}{c.edited ? " (edited)" : ""}</span>
@@ -2111,6 +2165,226 @@ function Topics({ subs, count, onUnsubscribe }) {
             ))}
           </ul>
         )}
+      </div>
+    </div>
+  );
+}
+
+// -------------------------------------------------------------- activity ----
+// Today's lines show minutes or hours ago; older days, the clock time (the day heading has the date).
+function activityTime(ts) {
+  if (new Date(ts).toDateString() !== new Date().toDateString()) return fmtTime(ts);
+  const m = Math.max(0, Math.round((Date.now() - ts) / MIN));
+  return m < 1 ? "now" : m < 60 ? `${m}m` : `${Math.floor(m / 60)}h`;
+}
+const firstLine = (s) => (s || "").trim().split("\n")[0].trim();
+
+// The sentence after the handle, the post title shown in it, and the quoted text under it.
+function activityText(n) {
+  const others = (n.actorCount ?? 1) - 1;
+  const and = others > 0 ? ` and ${plural(others, "other")}` : "";
+  const title = n.post ? firstLine(n.post.title) || firstLine(plainText(n.post.text)) : "";
+  const quote = firstLine(n.commentText);
+  switch (n.type) {
+    case "comment": return { verb: " commented on your post", quote };
+    case "reply": return { verb: " replied to your comment", quote };
+    case "mention": return n.commentId ? { verb: " mentioned you in a comment", quote } : { verb: " mentioned you in a post", title };
+    case "post_like": return { verb: `${and} liked your post`, title };
+    case "comment_like": return { verb: `${and} liked your comment`, quote };
+    case "follow": return { verb: " followed you" };
+    default: return { verb: "" };
+  }
+}
+
+function ActivityLine({ n, onOpen }) {
+  const id = `al-${n.id}`;
+  const t = activityText(n);
+  return (
+    <li className="dp-al">
+      <button type="button" className="dp-al-open" aria-labelledby={`${id} ${id}-t`} onClick={onOpen} />
+      {n.unread ? <span className="dp-dot" aria-hidden="true" /> : <span />}
+      <span className="dp-al-body" id={id}>
+        <span className="dp-al-what">
+          {n.unread && <span className="dp-sr">New. </span>}
+          {n.type === "friend"
+            ? <>You and <HandleLink handle={n.actor} /> are now friends</>
+            : <><HandleLink handle={n.actor} />{t.verb}</>}
+          {t.title && <> <i className="dp-al-title">{t.title}</i></>}
+        </span>
+        {t.quote && <span className="dp-al-text">"{t.quote}"</span>}
+      </span>
+      <time className="dp-al-time" id={`${id}-t`} dateTime={n.at}>{activityTime(n.createdAt)}</time>
+    </li>
+  );
+}
+
+// The last list shown, already marked read, so Back to Activity draws it at once and keeps its scroll.
+let activityCache = null;
+const forgetActivity = () => { activityCache = null; };
+// A line's identity across reloads: a like line's id changes as likes come and go, its target doesn't.
+const lineKey = (n) => (n.type === "post_like" || n.type === "comment_like" ? `${n.type}|${n.postId}|${n.commentId}` : n.id);
+// The fresh newest page, plus the older lines from the list shown before (after "Show older"), so
+// coming Back keeps the long list and your place in it.
+function mergeFirstPage(fresh, cached) {
+  if (!cached || !fresh.more || fresh.items.length === 0) return fresh;
+  const seen = new Set(fresh.items.map(lineKey));
+  const edge = fresh.items[fresh.items.length - 1].createdAt;
+  const older = cached.items.filter((n) => !seen.has(lineKey(n)) && n.createdAt < edge);
+  return older.length ? { items: [...fresh.items, ...older], more: cached.more } : fresh;
+}
+
+// Your notifications, newest first, under day headings. Opening it marks what's on screen read and
+// clears the nav dot; the dots on the lines stay until you leave. If more comes in while you're on
+// it (unread turns on again), a bar offers to reload; the list never changes by itself.
+function Activity({ uid, db, unread, onOpenPost, onRead, onError }) {
+  const nav = React.useContext(Nav);
+  const cached = activityCache?.uid === uid ? activityCache : null;
+  const [items, setItems] = useState(cached ? cached.items : null);
+  const [more, setMore] = useState(cached ? cached.more : false);
+  const [failed, setFailed] = useState(false);
+  const [loadingMore, runMore] = useBusy();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const gearRef = useRef(null);
+  const closeSettings = React.useCallback(() => { setSettingsOpen(false); gearRef.current?.focus(); }, []);
+  const [settled, setSettled] = useState(false); // the list is loaded and marked read: unread now means new
+  const [reloading, runReload] = useBusy();
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+
+  // Loads the newest page on top of base (the list already shown), marks it read and clears the dot.
+  const load = async (base) => {
+    const fresh = await fetchNotifications();
+    if (!live.current) return;
+    const { items: shown, more: next } = mergeFirstPage(fresh, base);
+    setItems(shown); setMore(next); setFailed(false);
+    activityCache = { uid, items: shown.map((n) => ({ ...n, unread: false })), more: next };
+    if (fresh.items.some((n) => n.unread)) {
+      try { await markAllRead(fresh.items[0].at); } catch (e) { console.error("Couldn't mark activity read", e); return; }
+    }
+    if (live.current) { onRead(); setSettled(true); }
+  };
+
+  useEffect(() => {
+    if (!db) { setItems([]); return; }
+    load(cached).catch((e) => {
+      console.error("Couldn't load activity", e);
+      if (live.current) { setFailed(true); setItems((l) => l ?? []); onError(e, "load activity"); }
+    });
+  }, [db, uid]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const reload = () => runReload(async () => {
+    try {
+      await load({ items, more });
+      const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollTo({ top: 0, behavior: smooth ? "smooth" : "auto" });
+    } catch (e) { console.error("Couldn't load activity", e); onError(e, "load new activity"); }
+  });
+  const showNew = settled && unread;
+
+  const older = () => runMore(async () => {
+    try {
+      const r = await fetchNotifications({ before: items[items.length - 1].at });
+      setItems((l) => [...l, ...r.items]); setMore(r.more);
+      if (activityCache?.uid === uid) activityCache = { uid, items: [...activityCache.items, ...r.items.map((n) => ({ ...n, unread: false }))], more: r.more };
+    } catch (e) { console.error("Couldn't load older activity", e); onError(e, "load older activity"); }
+  });
+
+  const open = (n) => {
+    if (!n.postId) nav.openUser(n.actor);
+    else onOpenPost(n.postId, n.type === "post_like" ? null : n.commentId);
+  };
+
+  if (items === null) return <div className="dp-row"><div className="dp-main dp-loading"><Spinner label="Loading" /></div></div>;
+  return (
+    <>
+      <h1 className="dp-sr">Activity</h1>
+      <div className="dp-al-new" aria-live="polite">
+        {showNew && (
+          <button type="button" aria-busy={reloading} onClick={reload}><Busy busy={reloading}>Reload to view new activity</Busy></button>
+        )}
+      </div>
+      {db && (
+        <div className="dp-row">
+          <div className="dp-main dp-al-bar">
+            <button type="button" className="dp-icon" ref={gearRef} aria-label="Notification settings" aria-haspopup="dialog" onClick={() => setSettingsOpen(true)}>
+              <Settings size={18} />
+            </button>
+          </div>
+        </div>
+      )}
+      {groupByDay(items).map((g) => (
+        <section className="dp-day" key={g.key}>
+          <div className="dp-daylabel"><b>{g.label.main}</b><span>{g.label.sub}</span></div>
+          <ol className="dp-acts">
+            {g.posts.map((n) => <ActivityLine key={n.id} n={n} onOpen={() => open(n)} />)}
+          </ol>
+        </section>
+      ))}
+      {items.length === 0 && !failed && (
+        <div className="dp-row"><p className="dp-main dp-empty">Nothing yet. Comments, replies, mentions, likes and new followers show up here.</p></div>
+      )}
+      {more && (
+        <div className="dp-row">
+          <div className="dp-main dp-al-more">
+            <button type="button" className="dp-textlink" aria-busy={loadingMore} onClick={older}><Busy busy={loadingMore}>Show older</Busy></button>
+          </div>
+        </div>
+      )}
+      {settingsOpen && <NotifyDialog uid={uid} onError={onError} onClose={closeSettings} />}
+    </>
+  );
+}
+
+const NOTIFY_ROWS = [
+  { key: "likes", label: "Likes on your posts and comments" },
+  { key: "mentions", label: "Mentions of you" },
+  { key: "follows", label: "New followers and friends" },
+];
+
+// Which notifications you get, in a dialog from the gear on Activity. Comments and replies on your
+// posts always show. A change saves at once and stops future notifications only.
+function NotifyDialog({ uid, onError, onClose }) {
+  const [s, setS] = useState(null); // null while loading, false if it couldn't load
+  const [saving, setSaving] = useState(() => new Set()); // switches whose change is being saved
+  const first = useRef(null);
+  useEffect(() => {
+    let live = true;
+    fetchNotifySettings(uid).then((v) => { if (live) setS(v); }, (e) => { console.error("Couldn't load notification settings", e); if (live) setS(false); });
+    return () => { live = false; };
+  }, [uid]);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  useEffect(() => { if (s) first.current?.focus(); }, [Boolean(s)]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Saves only the switch that changed, one save per switch at a time; a failure undoes only that switch.
+  const toggle = async (key, on) => {
+    const mark = (busy) => setSaving((prev) => { const n = new Set(prev); busy ? n.add(key) : n.delete(key); return n; });
+    setS((cur) => ({ ...cur, [key]: on }));
+    mark(true);
+    try { await saveNotifySetting(uid, key, on); logAction("notifications.settings", { [key]: on }); }
+    catch (e) { console.error("Couldn't save notification settings", e); setS((cur) => ({ ...cur, [key]: !on })); onError(e, "save your notification settings"); }
+    finally { mark(false); }
+  };
+  return (
+    <div className="dp-scrim dp-scrim-c" onClick={onClose}>
+      <div className="dp-gate dp-al-set" role="dialog" aria-modal="true" aria-labelledby="al-set-h" aria-describedby="al-set-p" onClick={(e) => e.stopPropagation()}>
+        <h2 className="dp-gate-h" id="al-set-h">Notify me about</h2>
+        <p className="dp-al-set-note" id="al-set-p">Comments and replies on your posts always show.</p>
+        {s === null ? <div className="dp-loading" style={{ minHeight: 150 }}><Spinner label="Loading" /></div>
+          : s === false ? <p className="dp-empty" role="alert">Couldn't load your settings. Close this and try again.</p>
+          : NOTIFY_ROWS.map((r, i) => (
+            <label className="dp-setting" key={r.key}>
+              <span>{r.label}</span>
+              <input type="checkbox" role="switch" ref={i === 0 ? first : undefined} checked={s[r.key]} disabled={saving.has(r.key)}
+                onChange={(e) => toggle(r.key, e.target.checked)} />
+              <i className="dp-switch" aria-hidden="true" />
+            </label>
+          ))}
+        <div className="dp-gate-bar">
+          <button type="button" className="dp-btn-s" data-primary onClick={onClose}>Done</button>
+        </div>
       </div>
     </div>
   );
@@ -2778,7 +3052,7 @@ export default function App() {
       return showSeed ? [...rest, ...SEED].sort((a, b) => b.createdAt - a.createdAt) : rest;
     });
   }, [showSeed]);
-  const [view, setView] = useState(() => routeFromPath().view); // feed | post | user | tag | topics (your profile is user with your handle)
+  const [view, setView] = useState(() => routeFromPath().view); // feed | post | user | tag | topics | activity (your profile is user with your handle)
   const [arg, setArg] = useState(() => routeFromPath().arg); // post id, handle or tag
   const postId = view === "post" ? arg : null;
   const setPostId = (id) => setArg(id);
@@ -2958,6 +3232,43 @@ export default function App() {
     return () => { live = false; };
   }, [view, db, subs]);
 
+  // The Activity nav dot: is anything unread? Checked on load, after each navigation, when the tab
+  // shows again (always) and every 60 seconds while it is visible and in use. After 5 minutes with no
+  // click, tap, key, scroll or wheel the 60-second checks pause; the next one checks at once and
+  // resumes them. Opening Activity clears it (markRead); a check that was already on its way then
+  // is ignored, so it can't bring the dot straight back.
+  const [unread, setUnread] = useState(false);
+  const unreadSeq = useRef(0);
+  const lastActive = useRef(Date.now());
+  const markRead = () => { unreadSeq.current += 1; setUnread(false); };
+  useEffect(() => {
+    if (!db) { setUnread(false); return; }
+    const IDLE = 5 * MIN;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      const seq = unreadSeq.current;
+      hasUnread().then((u) => { if (seq === unreadSeq.current) setUnread(u); }, (e) => console.error("Couldn't check activity", e));
+    };
+    const tick = () => { if (Date.now() - lastActive.current < IDLE) check(); };
+    const active = () => {
+      const wasIdle = Date.now() - lastActive.current >= IDLE;
+      lastActive.current = Date.now();
+      if (wasIdle) check();
+    };
+    const onVisible = () => { if (document.visibilityState === "visible") { lastActive.current = Date.now(); check(); } };
+    const events = ["pointerdown", "keydown", "scroll", "wheel"];
+    lastActive.current = Date.now(); // a navigation is activity
+    check();
+    const t = setInterval(tick, 60000);
+    events.forEach((ev) => window.addEventListener(ev, active, { capture: true, passive: true }));
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(t);
+      events.forEach((ev) => window.removeEventListener(ev, active, { capture: true }));
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [db, view, arg]);
+
   // How many posts are left today, fetched each time the composer opens.
   useEffect(() => {
     if (!composing || !supabase || !uid) return;
@@ -2979,7 +3290,7 @@ export default function App() {
     if (!p) return;
     const want = postPath(p.mine && username ? username : p.handle, p.id);
     if (window.location.pathname !== want) {
-      try { window.history.replaceState(window.history.state, "", want); } catch { /* sandboxed preview */ }
+      try { window.history.replaceState(window.history.state, "", want + window.location.hash); } catch { /* sandboxed preview */ }
     }
   }, [view, postId, onePosts, posts, username]);
 
@@ -3000,10 +3311,14 @@ export default function App() {
   const write = () => (authed ? setComposing({ draft: null }) : gate("write a post"));
   const saveDraft = async (d) => { await putDraft({ ...d, owner: draftOwner }); reloadDrafts(); };
   const dropDraft = async (id) => { await deleteDraft(id); reloadDrafts(); };
-  const logout = () => { signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
+  const logout = () => { forgetActivity(); signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
   const goProfile = () => { setStory(null); setArg(username); setView("user"); pushPath(`/u/${username}`); window.scrollTo(0, 0); };
-  const openPost = (id, { edit = false } = {}) => { setEditOnOpen(edit ? String(id) : null); setPostId(String(id)); setView("post"); pushPath(`/p/${id}`); window.scrollTo(0, 0); };
+  // comment: open the post scrolled to that comment.
+  const openPost = (id, { edit = false, comment = null } = {}) => {
+    setEditOnOpen(edit ? String(id) : null); setPostId(String(id)); setView("post");
+    pushPath(`/p/${id}${comment ? `#c-${comment}` : ""}`); window.scrollTo(0, 0);
+  };
   const menuGo = (id, opts) => { setMenuPost(null); setStory(null); openPost(id, opts); };
   const openUser = (h) => {
     if (authed && h === username) { goProfile(); return; }
@@ -3011,6 +3326,7 @@ export default function App() {
   };
   const openTag = (t) => { setStory(null); setArg(t); setView("tag"); pushPath(tagPath(t)); window.scrollTo(0, 0); };
   const goTopics = () => { setArg(null); setView("topics"); pushPath("/topics"); window.scrollTo(0, 0); };
+  const goActivity = () => { setStory(null); setArg(null); setView("activity"); pushPath("/activity"); window.scrollTo(0, 0); };
   const followsYou = (h) => followers.has(h) || Boolean(person(h)?.followsYou);
   const toggleFollow = async (h) => {
     if (!authed) { gate("follow people"); return; }
@@ -3192,6 +3508,7 @@ export default function App() {
     onShare: share, saved: saved.has(p.id), onSave: toggleSave, onDelete: removePost, onEdit: editPost });
   const friends = [...following].filter(followsYou).sort();
   const showTopics = authed && subs.size > 0;
+  const showActivity = authed;
 
   // A page's real posts come from its own query; seed and just-written posts are added when they match.
   const withLocal = (remote, match, from = live) => {
@@ -3207,7 +3524,7 @@ export default function App() {
     view === "post" ? !current && isUuid(postId) && !(postId in onePosts)
       : view === "user" ? !(arg in blogs) || !(arg in userPosts)
       : view === "tag" ? !(arg in tagPosts)
-      : view === "topics" && authed ? false
+      : (view === "topics" || view === "activity") && authed ? false
       : !feedReady && posts.length === 0);
   const nav = { openUser, openTag };
   const blog = (ownBlog && blogDraft) || (blogHandle && blogs[blogHandle]) || DEFAULT_BLOG;
@@ -3249,6 +3566,9 @@ export default function App() {
               <button type="button" className="dp-link" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
               <button type="button" className="dp-link" onClick={write}>Write</button>
               {showTopics && <button type="button" className="dp-link" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
+              {showActivity && <button type="button" className="dp-link" aria-current={view === "activity" ? "page" : undefined} aria-label={unread ? "Activity, new" : undefined} onClick={goActivity}>
+                Activity{unread && <span className="dp-dot dp-nav-dot" aria-hidden="true" />}
+              </button>}
               {authed
                 ? <button type="button" className="dp-link" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>Profile</button>
                 : <button type="button" className="dp-link" onClick={goLogin}>Sign in</button>}
@@ -3274,7 +3594,7 @@ export default function App() {
                     onOpen={openPost} onShare={share}
                     saved={saved.has(current.id)} onSave={toggleSave} onDelete={removePost} onEdit={editPost}
                     onEditingChange={setEditingDetail} />
-                  {!editingDetail && <Comments list={comments[current.id] || []} update={updateComments(current.id)} api={commentApi(current.id)}
+                  {!editingDetail && <Comments list={comments[current.id] || []} loaded={Boolean(comments[current.id])} update={updateComments(current.id)} api={commentApi(current.id)}
                     username={username} canAct={authed} onGate={gate} onSignIn={goLogin}
                     onError={(e, action) => setToast(errorText(e, action))} />}
                 </>
@@ -3297,6 +3617,10 @@ export default function App() {
             subscribed={subs.has(arg)} onSubscribe={() => toggleSub(arg)} entry={entry} />
         ) : view === "topics" && authed ? (
           <Topics subs={subs} count={(t) => (tagCounts[t] ?? 0) + live.filter((p) => !p.remote && postTags(p).includes(t)).length} onUnsubscribe={toggleSub} />
+        ) : view === "activity" && authed ? (
+          <Activity key={uid} uid={uid} db={db} unread={unread} onRead={markRead}
+            onOpenPost={(id, comment) => openPost(id, { comment })}
+            onError={(e, action) => setToast(errorText(e, action))} />
         ) : view === "feed" || !authed ? (
           <>
             {guest && (
@@ -3339,6 +3663,9 @@ export default function App() {
         <button type="button" aria-current={view === "feed" ? "page" : undefined} onClick={goFeed}>Feed</button>
         <button type="button" onClick={write}>Write</button>
         {showTopics && <button type="button" aria-current={view === "topics" ? "page" : undefined} onClick={goTopics}>Topics</button>}
+        {showActivity && <button type="button" className="dp-nav-act" aria-current={view === "activity" ? "page" : undefined} aria-label={unread ? "Activity, new" : undefined} onClick={goActivity}>
+          Activity{unread && <span className="dp-dot dp-nav-dot" aria-hidden="true" />}
+        </button>}
         {authed
           ? <button type="button" aria-current={ownBlog ? "page" : undefined} onClick={goProfile}>Profile</button>
           : <button type="button" onClick={goLogin}>Sign in</button>}
