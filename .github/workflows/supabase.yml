@@ -3,10 +3,11 @@ name: supabase
 
 on:
   pull_request:
-    paths: ["supabase/**"]
+    paths: ["supabase/**", ".github/workflows/supabase.yml"]
   push:
     branches: [master]
-    paths: ["supabase/**"]
+    paths: ["supabase/**", ".github/workflows/supabase.yml"]
+  workflow_dispatch:
 
 jobs:
   test:
