@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.7.0
       - run: supabase start
       - run: supabase test db
       - run: supabase db lint --fail-on error
@@ -37,6 +37,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 3.7.0
       - run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
       - run: supabase db push --remote --yes
