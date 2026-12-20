@@ -279,6 +279,14 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-gate-p{margin-top:var(--s2);font-size:15px;color:var(--ink2)}
 .dp-gate-bar{display:flex;justify-content:flex-end;gap:var(--s2);margin-top:var(--s5)}
 .dp-scrim{position:fixed;inset:0;z-index:40;display:flex;justify-content:center;background:rgba(12,14,18,.5)}
+.dp-egg{max-width:560px;text-align:center}
+.dp-egg .dp-gate-h{color:var(--accent)}
+.dp-egg-vid{position:relative;aspect-ratio:16/9;background:#000;margin-top:var(--s4);border-radius:var(--r-btn);overflow:hidden}
+.dp-egg-vid iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+.dp-egg .dp-gate-bar{justify-content:space-between;align-items:center}
+.dp-egg .dp-gate-bar p{font-size:15px;color:var(--ink2)}
+.dp-egg a{color:var(--accent)}
+.dp-confetti{position:fixed;inset:0;z-index:95;pointer-events:none}
 .dp-sheet{width:100%;max-width:660px;height:100%;overflow:auto;background:var(--bg);display:flex;flex-direction:column}
 @media (min-width:760px){.dp-scrim{align-items:center}.dp-sheet{height:auto;max-height:88vh;border-radius:var(--r-lg)}}
 .dp-sheet-h{position:sticky;top:0;z-index:2;display:flex;justify-content:space-between;align-items:center;padding:var(--s3) var(--s4);background:var(--bg)}
@@ -584,11 +592,6 @@ const SEED = [
     caption: "Low tide at Labrador Park. The crabs were not impressed. #tidepools",
     items: [{ type: "image", src: pic("low-tide") }],
     likes: 9 },
-  { id: 8, mine: true, handle: "marlowe", format: "carousel", createdAt: ago(5),
-    title: "Teardown, before and after",
-    caption: "Swapped the belt and cleaned the heads. The clip at the end is the first run that worked. #repair #tapedeck",
-    items: [{ type: "image", src: pic("teardown-1") }, { type: "video", src: CLIPS[0], poster: pic("teardown-2") }],
-    likes: 67 },
   { id: 10, handle: "hanbit", format: "text", createdAt: ago(18), title: null,
     body: "Hot take: every feature flag should get an **expiry date** the day it is created.\n\nWe found 212 flags in prod last week. 180 of them were permanently on. #featureflags",
     likes: 44 },
@@ -596,25 +599,14 @@ const SEED = [
     caption: "Shutter test on the rebuilt Pentax. Listen for the second curtain. #film #pentax",
     items: [{ type: "video", src: CLIPS[1], poster: pic("pentax") }],
     likes: 28 },
-  { id: 7, mine: true, handle: "marlowe", format: "video", createdAt: ago(40), title: null,
-    caption: "Sprocket noise from the old projector, salvaged and looped. #repair",
-    items: [{ type: "video", src: CLIPS[1], poster: pic("projector") }],
-    likes: 31 },
   { id: 12, handle: "kopi.siudai", format: "image", createdAt: ago(70), title: null,
     caption: "Kaya toast, soft-boiled eggs, kopi-o. Tuesday solved. #kopi #breakfast #早餐",
     items: [{ type: "image", src: pic("kaya-toast") }],
     likes: 73 },
-  { id: 6, mine: true, handle: "marlowe", format: "image", createdAt: ago(95), title: null,
-    caption: "Found this typewriter ribbon tin at the market. Still has ink.",
-    items: [{ type: "image", src: pic("ribbon-tin") }],
-    likes: 22 },
   { id: 13, handle: "paperweight", format: "carousel", createdAt: ago(150), title: "Studio shelf, reorganised",
     caption: "Sorted by colour this time. It will last a week. #studio",
     items: [{ type: "image", src: pic("shelf-1") }, { type: "image", src: pic("shelf-2") }, { type: "image", src: pic("shelf-3") }, { type: "image", src: pic("shelf-4") }],
     likes: 35 },
-  { id: 5, mine: true, handle: "marlowe", format: "text", createdAt: ago(190), title: "On slow mornings",
-    body: "There's a particular kind of quiet that only exists before **7am**, before the first notification and before the coffee finishes. I've started *writing here first*, before anywhere else.\n\n> the blank page is the only honest editor",
-    likes: 12 },
   { id: 14, handle: "nightwire", format: "text", createdAt: ago(8 * 60), title: "One postmortem rule",
     body: "No action item without an owner and a date. That is the whole rule.\n\nOur open items went from 63 to 29 in a month. #postmortem #sre",
     likes: 38 },
@@ -652,12 +644,6 @@ const SEED_COMMENTS = {
     { id: "c3", handle: "paperweight", parent: "c2", text: "@corvid.exposures how long did it take to spot it?", createdAt: ago(26 * 60), likes: 1 },
     { id: "c4", handle: "nightwire", deleted: true, text: "", createdAt: ago(25.5 * 60), likes: 0 },
     { id: "c5", handle: "corvid.exposures", parent: "c4", text: "Agreed. The p99 number is the real story.", createdAt: ago(25 * 60), likes: 2 },
-    { id: "c6", handle: "marlowe", mine: true, parent: "c4", text: "Same here, p50 hides everything.", createdAt: ago(24 * 60), likes: 0 },
-    { id: "c7", handle: "marlowe", mine: true, text: "What did the flame graph look like before?", createdAt: ago(20 * 60), likes: 2, edited: true },
-  ],
-  8: [
-    { id: "c8", handle: "nightwire", text: "That last clip is great. Belt tension?", createdAt: ago(3), likes: 4 },
-    { id: "c9", handle: "marlowe", mine: true, parent: "c8", text: "About 2 mm of give. Any tighter and it squeals.", createdAt: ago(1), likes: 1 },
   ],
   10: [
     { id: "c12", handle: "nightwire", text: "Ours have an owner field. Nobody reads it.", createdAt: ago(15), likes: 6 },
@@ -670,9 +656,6 @@ const SEED_COMMENTS = {
   ],
   15: [
     { id: "c17", handle: "corvid.exposures", text: "The shutters on the second floor are perfect.", createdAt: ago(18 * 60), likes: 7 },
-  ],
-  5: [
-    { id: "c10", handle: "paperweight", text: "Writing first, everything else after. Stealing this.", createdAt: ago(150), likes: 5 },
   ],
 };
 
@@ -1786,6 +1769,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
   const [viewing, setViewing] = useState(null); // index of the draft item open in the lightbox
   const [trimming, setTrimming] = useState(null); // id of the draft video open in the trim editor
   const taRef = useRef(null);
+  const titleRef = useRef(null);
   const filesRef = useRef(files);
   filesRef.current = files;
   const published = useRef(false);
@@ -1873,6 +1857,8 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
   // Switching to another draft keeps this one first.
   const openDraft = async (d) => { clearTimeout(saveTimer.current); if (await persist()) onOpenDraft(d); else setCloseFailed(true); };
 
+  // On desktop the title takes the cursor; on a phone that would cover the sheet with the keyboard.
+  useEffect(() => { if (window.matchMedia("(hover: hover) and (pointer: fine)").matches) titleRef.current?.focus(); }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape") closeRef.current(); };
     window.addEventListener("keydown", onKey);
@@ -2005,7 +1991,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
               <button type="button" className="dp-textlink" onClick={() => setShowDrafts(true)}>Show drafts</button>
             </p>
           )}
-          <input className="dp-in-title" placeholder="Title (optional)" aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
+          <input ref={titleRef} className="dp-in-title" placeholder="Title (optional)" aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
 
           {format === "text" && (
             <div>
@@ -2864,8 +2850,112 @@ function GateDialog({ action, onSignIn, onClose }) {
   );
 }
 
+// ----------------------------------------------------------- easter egg ----
+// Type "goingastray" anywhere. A phone has no keyboard until a text field is focused, and Android
+// keyboards send keydown with key "Unidentified", so in a text field the word is read from what was
+// typed, once it's in. Only typing counts there, so deleting back to the word doesn't.
+const EGG = "goingastray";
+const isTextField = (t) => t?.isContentEditable || t?.tagName === "TEXTAREA" ||
+  (t?.tagName === "INPUT" && /^(text|search|email|url|tel|password)$/.test(t.type));
+function useEggWord(onFound) {
+  const found = useRef(onFound);
+  found.current = onFound;
+  useEffect(() => {
+    let buf = "";
+    const onKey = (e) => {
+      if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey || isTextField(e.target)) return;
+      buf = (buf + e.key.toLowerCase()).slice(-EGG.length);
+      if (buf === EGG) { buf = ""; found.current(); }
+    };
+    // Spaces are ignored, so autocorrect's "going astray" still counts.
+    const onInput = (e) => {
+      const t = e.target;
+      if (!isTextField(t) || typeof t.value !== "string" || !e.inputType?.startsWith("insert")) return;
+      const end = t.selectionStart ?? t.value.length;
+      if (t.value.slice(0, end).toLowerCase().replace(/\s+/g, "").endsWith(EGG)) found.current();
+    };
+    document.addEventListener("keydown", onKey, true);
+    document.addEventListener("input", onInput, true);
+    return () => { document.removeEventListener("keydown", onKey, true); document.removeEventListener("input", onInput, true); };
+  }, []);
+}
+function confetti(from) {
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const st = getComputedStyle(from);
+  const cols = [st.getPropertyValue("--accent"), st.getPropertyValue("--ink"), "#e2c690", "#b4875a", "#2f6f4f", "#3a5a8c"].map((c) => c.trim()).filter(Boolean);
+  const c = document.createElement("canvas"), x = c.getContext("2d"), dpr = window.devicePixelRatio || 1;
+  const W = window.innerWidth, H = window.innerHeight;
+  c.className = "dp-confetti";
+  c.width = W * dpr; c.height = H * dpr;
+  x.scale(dpr, dpr);
+  from.append(c);
+  const P = Array.from({ length: 160 }, () => ({
+    x: W / 2 + (Math.random() - 0.5) * W * 0.3, y: H * 0.35,
+    vx: (Math.random() - 0.5) * 14, vy: -Math.random() * 14 - 4,
+    r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
+    w: 6 + Math.random() * 6, h: 4 + Math.random() * 4, c: cols[(Math.random() * cols.length) | 0],
+  }));
+  const t0 = performance.now();
+  (function frame(t) {
+    x.clearRect(0, 0, W, H);
+    for (const p of P) {
+      p.vy += 0.35; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      x.save(); x.translate(p.x, p.y); x.rotate(p.r); x.fillStyle = p.c; x.fillRect(-p.w / 2, -p.h / 2, p.w, p.h); x.restore();
+    }
+    if (t - t0 < 4000) requestAnimationFrame(frame);
+    else c.remove();
+  })(t0);
+}
+function Egg() {
+  const [open, setOpen] = useState(false);
+  const isOpen = useRef(false);
+  const host = useRef(null);
+  const closeBtn = useRef(null);
+  const from = useRef(null);
+  useEggWord(() => {
+    if (isOpen.current) return;
+    isOpen.current = true;
+    from.current = document.activeElement;
+    // Off the phone keyboard, so the dialog isn't squeezed above it.
+    if (from.current && from.current !== document.body) from.current.blur();
+    setOpen(true);
+    if (host.current?.parentElement) confetti(host.current.parentElement);
+  });
+  const close = () => {
+    isOpen.current = false;
+    setOpen(false);
+    from.current?.focus?.({ preventScroll: true });
+  };
+  useEffect(() => {
+    if (!open) return;
+    closeBtn.current?.focus({ preventScroll: true });
+    // Capture, and Escape stops here, so a dialog underneath stays open.
+    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <span ref={host} hidden={!open}>
+      {open && (
+        <div className="dp-scrim dp-scrim-c" style={{ zIndex: 90 }} onClick={close}>
+          <div className="dp-gate dp-egg" role="dialog" aria-modal="true" aria-labelledby="egg-h" onClick={(e) => e.stopPropagation()}>
+            <h2 id="egg-h" className="dp-gate-h">Congratulations! You've found the easter egg.</h2>
+            <div className="dp-egg-vid">
+              <iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture" allowFullScreen />
+            </div>
+            <div className="dp-gate-bar">
+              <p>Made by <a href="https://github.com/noradroid" target="_blank" rel="noopener noreferrer">noradroid</a></p>
+              <button type="button" className="dp-btn-s" data-primary ref={closeBtn} onClick={close}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}
+
 function Shell({ theme, look, palette, effect = "none", children }) {
-  return <div className="dp" data-theme={theme} data-palette={palette || look.palette} data-look={look.look}><style>{CSS}</style><BlogEffect id={effect} />{children}</div>;
+  return <div className="dp" data-theme={theme} data-palette={palette || look.palette} data-look={look.look}><style>{CSS}</style><BlogEffect id={effect} />{children}<Egg /></div>;
 }
 function ThemeButton({ theme, setTheme, className = "" }) {
   return (
@@ -2927,7 +3017,7 @@ function Controls({ theme, setTheme, look, setLook, lockedPalette, className = "
   );
 }
 
-function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
+function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest, error }) {
   // A real sign-in leaves the page for Google, so the spinner stays on until it does.
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -2956,6 +3046,7 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest }) {
         </div>
         <div className="dp-stack">
           <button type="button" className="dp-oauth" data-solid="true" aria-busy={busy} onClick={login}><Busy busy={busy}>Continue with Google</Busy></button>
+          {error && <p className="dp-status" data-state="unsaved" role="alert">{error}</p>}
           <button type="button" className="dp-textlink" style={{ justifySelf: "start", fontSize: 16, marginTop: 12 }} onClick={onGuest}>Keep reading as a guest</button>
         </div>
       </main>
@@ -3037,7 +3128,7 @@ export default function App() {
   const [theme, setTheme] = useState("light");
   const [look, setLookState] = useState(DEFAULT_LOOK);
   const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
-  const { session, profile, loading, signInWithGoogle, signOut, isUsernameTaken, createProfile, changeUsername } = useAuth();
+  const { session, profile, loading, signInError, signInWithGoogle, signOut, isUsernameTaken, createProfile, changeUsername } = useAuth();
   const dev = useFlag("dev_mode");
   const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
   const [username, setUsername] = useState(null);
@@ -3298,7 +3389,7 @@ export default function App() {
   if (auth === "login") {
     return (
       <SignIn theme={theme} setTheme={setTheme} look={look} setLook={setLook} onGuest={() => setAuth("guest")}
-        onLogin={signInWithGoogle} />
+        onLogin={signInWithGoogle} error={signInError} />
     );
   }
   if (auth === "handle") {

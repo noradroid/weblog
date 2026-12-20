@@ -13,9 +13,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     env:
-      # config.jsonc reads these; the tests never sign in with Google.
+      # config.jsonc reads this; the tests never sign in with Google.
       GOOGLE_OAUTH_CLIENT_ID: ci
-      GOOGLE_OAUTH_CLIENT_SECRET: ci
     steps:
       - uses: actions/checkout@v7
       - uses: supabase/setup-cli@v3

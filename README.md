@@ -64,7 +64,7 @@ Schemas: `public` holds the tables and the functions the API calls (`prepare_pos
 
 ```
 supabase start
-export GOOGLE_OAUTH_CLIENT_ID=... GOOGLE_OAUTH_CLIENT_SECRET=...   # before start, for Google sign-in
+export GOOGLE_OAUTH_CLIENT_ID=...   # before start, for Google sign-in
 supabase test db
 supabase db reset        # re-run all migrations + seed
 ```
@@ -101,11 +101,24 @@ npx supabase db push --remote --yes
 
 1. `supabase link --project-ref <ref>` then `supabase db push`. This applies the migrations. CI does it on push to `master` (needs `SUPABASE_ACCESS_TOKEN`, `SUPABASE_DB_PASSWORD`, `SUPABASE_PROJECT_REF`).
 2. Auth settings in `config.jsonc` (Google provider, redirect URLs, sessions) are **not** applied by `db push`. This CLI has no command to push them. They sync through Supabase's GitHub integration (Project settings > Integrations), which needs a `[remotes.<name>]` entry for a persistent production branch. Otherwise set them once in the dashboard:
-   - Auth > Providers > Google: enable, paste client id and secret
+   - Auth > Providers > Google: enable, paste the client id (no secret needed)
    - Auth > URL configuration: site URL and redirect URLs
    - Auth > Sessions: time-box 720h, inactivity 168h (Pro plan)
    - Auth > Providers > Email: off
 3. Storage > Settings: the global upload size limit must be at least 50 MB, or it caps the bucket's own limit. Migrations create the `media` bucket.
+
+### Google sign-in
+
+The app sends Google sign-in straight to Google, so Google's page names this site instead of `<project-ref>.supabase.co`. Google returns an ID token to `/auth/callback`, which passes it to Supabase's `signInWithIdToken`.
+
+1. Set `VITE_GOOGLE_CLIENT_ID` (the OAuth Web client ID) in `.env` and in Vercel's environment variables (Production and Preview); builds fail without it. It must be the same client as Supabase > Auth > Providers > Google (and `GOOGLE_OAUTH_CLIENT_ID`), or Supabase rejects the token with an audience error. Supabase needs no client secret.
+2. In Google Cloud > Clients > the Web client > **Authorized redirect URIs**, add `https://<site>/auth/callback` and `http://localhost:5173/auth/callback` (each dev port you use).
+3. In Google Auth Platform > Branding > **Authorized domains**, add the site's domain (`vercel.app` itself isn't accepted; use the full `<name>.vercel.app`).
+
+| Error | Fix |
+|---|---|
+| `redirect_uri_mismatch` | Click **error details** on Google's page, and add the `redirect_uri` shown exactly to step 2. Changes can take minutes to hours. |
+| "Sign-in failed. Start again from this tab." | Sign-in was started in another tab or session. |
 
 ### Who can do what
 

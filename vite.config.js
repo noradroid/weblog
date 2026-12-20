@@ -36,9 +36,9 @@ export default defineConfig(({ command, mode }) => {
     if (env.VITE_SSO_ENABLED !== "true") {
       throw new Error("Builds need Google sign-in: set VITE_SSO_ENABLED=true. SSO can only be off on the dev server.");
     }
-    const missing = ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY"].filter((k) => !env[k]);
+    const missing = ["VITE_SUPABASE_URL", "VITE_SUPABASE_ANON_KEY", "VITE_GOOGLE_CLIENT_ID"].filter((k) => !env[k]);
     if (missing.length) {
-      throw new Error(`${missing.join(" and ")} not set. Builds need Supabase: set ${missing.join(" and ")} in .env or Vercel's environment variables.`);
+      throw new Error(`${missing.join(" and ")} not set. Builds need Supabase and Google sign-in: set ${missing.join(" and ")} in .env or Vercel's environment variables.`);
     }
   }
   return { plugins: [react(), devToken(env)] };
