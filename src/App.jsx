@@ -1967,12 +1967,11 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
             <button type="button" className="dp-primary" disabled={!valid || showDrafts} aria-busy={publishing} onClick={publish}><Busy busy={publishing}>Publish</Busy></button>
           </span>
         </div>
-        {!showDrafts && (
+        {!showDrafts && quota && (
           <div className="dp-sheet-info">
-            <span>{VIS[visibility].hint}</span>
-            {quota && <span className="dp-quota" data-out={outOfPosts} role="status">{outOfPosts
+            <span className="dp-quota" data-out={outOfPosts} role="status">{outOfPosts
               ? `No posts left today. Resets at ${new Date(quota.resets_at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`
-              : `${quota.remaining} of ${quota.limit} posts left today`}</span>}
+              : `${quota.remaining} of ${quota.limit} posts left today`}</span>
           </div>
         )}
         {showDrafts ? (
