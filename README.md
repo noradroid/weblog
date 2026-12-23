@@ -29,6 +29,10 @@ npm run build
 | `SEED`, `SEED_COMMENTS` | nothing: sample content shown next to real posts while the `show_seed_content` flag is on |
 | Save button | insert / delete on `user_saves` |
 
+### Text posts with images
+
+A text post is written as blocks: text and images, added at the end with + Text and + Image and moved with the arrows (text moves between blocks by cut and paste). Up to 10 images, photos only. The post is stored as Markdown in `content`, where a paragraph that is only `![caption](media:N)` shows image N (its `post_media.sequence`) there, caption under it; only the post's own images, never an outside address. A text post with no images is still a plain insert; with images it goes through `prepare_post` with type `text` and `p_content`, like a media post. After publishing, words and captions can be edited and images moved or removed, but not added; a removed image's file stays until the post is deleted.
+
 ### Drafts
 
 The composer saves what you write as a draft, as you go and when it closes. Drafts stay in this browser (`src/drafts.js`, IndexedDB, files included), separately for each account. Publishing removes the draft; a media post keeps its draft until the upload finishes.
@@ -246,6 +250,7 @@ The Vercel functions in `api/` call the service-role functions. Not written yet:
 
 ### Known gaps
 
+- TODO: `replace_media` (`api/media/replace`) doesn't check the kind of file swapped into a text post, so a video can replace an image. `add_media_item` should refuse anything but images when the post type is `text`, with a pgTAP test. The app has no button for this swap.
 - Deleting a user account is not designed. Foreign keys block deleting a user who has posts.
 - A deleted comment stays readable with its text blanked, so it keeps its place in the thread and replies stay attached. The client shows "This comment was deleted." Its author id is still readable.
 - The pgTAP tests have run on a plain Postgres stand-in, not yet on `supabase test db`. The CI workflow has not been run.

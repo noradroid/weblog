@@ -35,6 +35,7 @@ function toPost(row, userId) {
     likes: row.stats?.like_count ?? 0,
     comments: row.stats?.comment_count ?? 0,
     items: media.map((m) => ({
+      seq: m.sequence, // a text post's ![caption](media:N) shows the item whose seq is N
       type: m.kind,
       src: mediaUrl(m.object_key),
       ...(m.kind === "video" ? { poster: mediaUrl(m.preview_key) } : {}),

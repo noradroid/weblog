@@ -19,6 +19,7 @@ export const POST = handle(async (request) => {
     p_caption: str(body.caption, "caption"),
     p_media: body.media,
     p_visibility: str(body.visibility, "visibility") ?? "public", // checked by the database
+    p_content: str(body.content, "content"), // a text post's text, with its image markers
   });
   try {
     const media = await Promise.all(result.media.map((row) => signItem(row)));

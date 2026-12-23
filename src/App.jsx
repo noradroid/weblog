@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useReducer } from 
 import {
   Sun, Moon, Heart, MessageCircle, Bookmark, Play, X, ChevronLeft, ChevronRight,
   Bold, Italic, Link as LinkIcon, Quote, Code, ArrowUp, ArrowDown, ImagePlus,
-  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause, MoreHorizontal, Lock, EyeOff, Link2, Users, Settings,
+  Film, Images, Volume2, VolumeX, Share2, ArrowLeft, Scissors, Pause, MoreHorizontal, Lock, EyeOff, Link2, Users, Settings, Plus, AlignLeft,
 } from "lucide-react";
 import { useAuth } from "./auth.jsx";
 import { startMediaJob } from "./media.js";
@@ -297,6 +297,27 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-in-body{font-family:var(--serif);font-size:19px;line-height:1.62;min-height:9.7em;resize:none;display:block;overflow:hidden}
 /* the caret marks focus in the writing fields; a ring hugging the text reads as a box */
 .dp-in-title:focus,.dp-in-body:focus{outline:none}
+.dp-blist{list-style:none;display:grid;gap:var(--s3)}
+.dp-block{position:relative;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);align-items:start}
+.dp-block-text{min-height:3.3em}
+.dp-blist .dp-block:only-child .dp-block-text{min-height:9.7em}
+.dp-block-img{margin:0;display:grid;gap:var(--s2)}
+.dp-block-img img{width:100%;max-height:360px;object-fit:contain;background:var(--soft);border-radius:var(--r-md)}
+.dp-block-cap{font:inherit;font-size:14px;color:var(--ink2);border:0;border-bottom:1px solid var(--rule);padding:var(--s1) 0;background:none}
+.dp-block-cap:focus{outline:none;border-bottom-color:var(--accent)}
+.dp-block-a{display:flex;flex-direction:column;gap:2px}
+.dp-block-a button{width:32px;height:32px;display:grid;place-items:center;border-radius:var(--r-btn);color:var(--ink3)}
+.dp-block-a button:hover:not(:disabled){background:var(--soft);color:var(--ink)}
+.dp-block-a button:disabled{opacity:.35}
+.dp-addblock{display:flex;gap:var(--s2);margin-top:var(--s3)}
+.dp-addblock :is(button,label){display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px dashed var(--rule);border-radius:var(--r-btn);font-size:14px;color:var(--ink2);cursor:pointer}
+.dp-addblock :is(button,label):hover{border-color:var(--ink3);color:var(--ink)}
+.dp-fig{margin:var(--s4) 0}
+/* In the feed, a clamped post with images shows its first image whole before Read more. */
+.dp-clamp[data-open="false"]:has(.dp-fig){max-height:calc(6 * 1.62 * var(--prose) + 380px)}
+.dp-clamp .dp-fig img{max-height:70vh;object-fit:contain;background:var(--soft)}
+.dp-fig img{display:block;width:100%;height:auto;border-radius:var(--r-md)}
+.dp-fig figcaption{margin-top:var(--s2);font-family:var(--sans);font-size:14px;color:var(--ink3);text-align:center}
 /* underlined fields show focus by darkening their line, not with a ring around the text */
 .dp .dp-in-cap:focus-visible,.dp .dp-handle-in input:focus-visible{outline:0}
 .dp-in-cap:focus{border-bottom-color:var(--ink)}
@@ -992,19 +1013,74 @@ function inline(text, base) {
   return out;
 }
 
+// Images in a text post: a paragraph that is only ![caption](media:N) shows the post's image N
+// (its sequence) there, with the caption under it. Only the post's own images, never an address.
+const IMG_MARK = /^!\[([^\]\n]*)\]\(media:(\d{1,2})\)$/;
+const IMG_MARK_ALL = /!\[[^\]\n]*\]\(media:\d{1,2}\)/g;
+const hasImageMarks = (md) => /!\[[^\]\n]*\]\(media:\d{1,2}\)/.test(md || "");
+const markCaption = (s) => (s || "").replace(/[\]\n\r]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+const mediaFor = (items, n) => (items || []).find((it) => it.seq === n) || (items || [])[n - 1];
+// The item a post's tile shows. For a text post that is the first image still in its text: one
+// removed in an edit stays in items. None means the tile shows the text.
+function tileItem(p) {
+  if (p.format !== "text") return p.items[0];
+  for (const para of (p.body || "").trim().split(/\n{2,}/)) {
+    const m = IMG_MARK.exec(para.trim());
+    const it = m && mediaFor(p.items, Number(m[2]));
+    if (it?.type === "image") return it;
+  }
+  return null;
+}
+
+// A text post as blocks for the block editor: runs of paragraphs are one text block, each image
+// marker its own block. seq is the image's number in the post.
+let blockCounter = 0;
+const newBlockId = () => `b${++blockCounter}`;
+const textBlock = (text = "") => ({ id: newBlockId(), kind: "text", text });
+function toBlocks(md) {
+  const out = [];
+  let text = [];
+  const flush = () => { if (text.length) { out.push(textBlock(text.join("\n\n"))); text = []; } };
+  for (const para of (md || "").split(/\n{2,}/)) {
+    const m = IMG_MARK.exec(para.trim());
+    if (m) { flush(); out.push({ id: newBlockId(), kind: "image", caption: m[1], seq: Number(m[2]) }); }
+    else text.push(para);
+  }
+  flush();
+  if (!out.some((b) => b.kind === "text")) out.unshift(textBlock());
+  return out;
+}
+// Blocks back to Markdown. numOf(block) is an image block's number in the post.
+const fromBlocks = (blocks, numOf) => blocks
+  .map((b) => (b.kind === "text" ? b.text.trim() : `![${markCaption(b.caption)}](media:${numOf(b)})`))
+  .filter(Boolean).join("\n\n");
+
 // Markdown as plain text, for one- or two-line previews (profile tiles, draft names).
 const plainText = (md) => (md || "")
+  .replace(IMG_MARK_ALL, "")
   .replace(/^(?:#{1,3}|>|[-*]|\d{1,3}[.)])[ \t]+/gm, "")
   .replace(/\[([^\]]+)\]\((?:[^()\s]|\([^()\s]*\))+\)/g, "$1")
   .replace(/<((?:https?:\/\/|www\.)[^\s<>]+)>/gi, "$1")
   .replace(/`([^`]*)`/g, "$1")
   .replace(/\*\*|\*/g, "");
 
-function Markdown({ source }) {
+// media: the post's items, for a text post's image markers.
+function Markdown({ source, media }) {
   const blocks = source.trim().split(/\n{2,}/);
   return (
     <div className="dp-prose">
       {blocks.map((b, i) => {
+        const img = IMG_MARK.exec(b.trim());
+        if (img) {
+          const it = mediaFor(media, Number(img[2]));
+          if (!it || it.type !== "image") return null;
+          return (
+            <figure key={i} className="dp-fig">
+              <img src={it.src} alt={img[1]} loading="lazy" draggable={false} />
+              {img[1] && <figcaption>{img[1]}</figcaption>}
+            </figure>
+          );
+        }
         const lines = b.split("\n");
         if (lines.every((l) => l.startsWith("> "))) {
           return <blockquote key={i}>{inline(lines.map((l) => l.slice(2)).join(" "), i)}</blockquote>;
@@ -1323,6 +1399,73 @@ function MarkdownTools({ taRef, value, setValue, preview, setPreview }) {
   );
 }
 
+// A text post as a list of text and image blocks. The toolbar works on the text block last
+// focused. Images are added as new blocks at the end and moved with the arrows; text is moved by
+// cut and paste. onAddImages is left out where images can't be added (editing a published post).
+const grow = (el) => { el.style.height = "auto"; el.style.height = `${el.scrollHeight}px`; };
+function BlockEditor({ blocks, setBlocks, preview, setPreview, renderPreview, imageSrc, imageStatus, onAddImages, imagesLeft = 0, onRemoveImage, placeholder }) {
+  const [activeId, setActiveId] = useState(null);
+  const toolRef = useRef(null);
+  const active = blocks.find((b) => b.id === activeId && b.kind === "text") || blocks.find((b) => b.kind === "text");
+  const update = (id, patch) => setBlocks((bs) => bs.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  const move = (i, d) => setBlocks((bs) => {
+    const j = i + d;
+    if (j < 0 || j >= bs.length) return bs;
+    const c = [...bs];
+    [c[i], c[j]] = [c[j], c[i]];
+    return c;
+  });
+  const remove = (b) => {
+    if (b.kind === "image" && onRemoveImage) onRemoveImage(b);
+    setBlocks((bs) => { const n = bs.filter((x) => x.id !== b.id); return n.some((x) => x.kind === "text") ? n : [...n, textBlock()]; });
+  };
+  const last = blocks[blocks.length - 1];
+  return (
+    <div className="dp-blocks">
+      <MarkdownTools taRef={toolRef} value={active?.text || ""} setValue={(v) => active && update(active.id, { text: v })} preview={preview} setPreview={setPreview} />
+      {preview ? renderPreview() : (
+        <>
+          <ol className="dp-blist">
+            {blocks.map((b, i) => (
+              <li key={b.id} className="dp-block" data-kind={b.kind}>
+                {b.kind === "text" ? (
+                  <textarea className="dp-in-body dp-block-text" aria-label="Text" value={b.text}
+                    placeholder={i === 0 ? placeholder : "Text"}
+                    ref={(el) => { if (el) { grow(el); if (!toolRef.current || !toolRef.current.isConnected) toolRef.current = el; } }}
+                    onFocus={(e) => { toolRef.current = e.currentTarget; setActiveId(b.id); }}
+                    onChange={(e) => { grow(e.currentTarget); update(b.id, { text: e.target.value }); }} />
+                ) : (
+                  <figure className="dp-block-img">
+                    <img src={imageSrc(b)} alt="" />
+                    <input className="dp-block-cap" placeholder="Caption (optional)" aria-label="Image caption" maxLength={200}
+                      value={b.caption} onChange={(e) => update(b.id, { caption: e.target.value })} />
+                    {imageStatus && imageStatus(b)}
+                  </figure>
+                )}
+                {blocks.length > 1 && (
+                  <div className="dp-block-a">
+                    <button type="button" aria-label="Move up" disabled={i === 0} onClick={() => move(i, -1)}><ArrowUp size={16} /></button>
+                    <button type="button" aria-label="Move down" disabled={i === blocks.length - 1} onClick={() => move(i, 1)}><ArrowDown size={16} /></button>
+                    <button type="button" aria-label={b.kind === "image" ? "Remove image" : "Remove text"} onClick={() => remove(b)}><X size={16} /></button>
+                  </div>
+                )}
+              </li>
+            ))}
+          </ol>
+          {(last?.kind === "image" || (onAddImages && imagesLeft > 0)) && (
+            <div className="dp-addblock">
+              {last?.kind === "image" && <button type="button" onClick={() => setBlocks((bs) => [...bs, textBlock()])}><Plus size={15} />Text</button>}
+              {onAddImages && imagesLeft > 0 && (
+                <label><input type="file" className="dp-hide" accept="image/*" multiple onChange={(e) => { onAddImages(e.target.files); e.target.value = ""; }} /><ImagePlus size={15} />Image</label>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 // posts.visibility: where a post shows. Public has no icon; the others show one to the author.
 const VIS = {
   public: { label: "Show in feed", hint: "In the feed, tag pages and your profile.", Icon: null },
@@ -1368,12 +1511,18 @@ function VisPicker({ value, onChange, compact = false }) {
 function PostEditor({ post, onSave, onCancel }) {
   const text = post.format === "text";
   const [title, setTitle] = useState(post.title || "");
-  const [words, setWords] = useState((text ? post.body : post.caption) || "");
+  const [typed, setWords] = useState((text ? post.body : post.caption) || "");
   const [vis, setVis] = useState(visOf(post));
   const [err, setErr] = useState(null);
   const [preview, setPreview] = useState(false);
   const [saving, run] = useBusy();
   const ta = useRef(null);
+  // A text post with images is edited as blocks: words and captions change, images move or go,
+  // but new images can't be added after publishing.
+  const [blocks, setBlocksRaw] = useState(() => (text && hasImageMarks(post.body) ? toBlocks(post.body) : null));
+  const setBlocks = (f) => { setErr(null); setBlocksRaw(f); };
+  const asBlocks = blocks !== null;
+  const words = asBlocks ? fromBlocks(blocks, (b) => b.seq) : typed;
   useEffect(() => {
     const el = ta.current;
     if (!el) return;
@@ -1381,7 +1530,7 @@ function PostEditor({ post, onSave, onCancel }) {
     el.style.height = `${el.scrollHeight}px`;
   }, [words, preview]);
   useEffect(() => { const el = ta.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
-  const ok = !text || words.trim().length > 0;
+  const ok = !text || (words.trim().length > 0 && words.length <= 10000);
   const save = () => {
     if (!ok) return;
     run(async () => {
@@ -1397,12 +1546,19 @@ function PostEditor({ post, onSave, onCancel }) {
     <div className="dp-edit">
       <input className="dp-edit-title" placeholder="Title (optional)" aria-label="Title" maxLength={200} value={title}
         onChange={(e) => { setErr(null); setTitle(e.target.value); }} onKeyDown={keys} />
+      {asBlocks ? (
+        <BlockEditor blocks={blocks} setBlocks={setBlocks} preview={preview} setPreview={setPreview}
+          renderPreview={() => <Markdown source={words} media={post.items} />}
+          imageSrc={(b) => mediaFor(post.items, b.seq)?.src} placeholder="Markdown works here." />
+      ) : <>
       {text && <MarkdownTools taRef={ta} value={words} setValue={(v) => { setErr(null); setWords(v.slice(0, 10000)); }} preview={preview} setPreview={setPreview} />}
       {text && preview
         ? (words.trim() ? <Markdown source={words} /> : <p className="dp-empty">Nothing to preview yet.</p>)
         : <textarea ref={ta} rows={text ? 4 : 1} className={text ? "dp-edit-body" : "dp-edit-cap"} aria-label={text ? "Post" : "Caption"}
             placeholder={text ? "Markdown works here." : "Caption (optional)"} maxLength={text ? 10000 : 2000} value={words}
             onChange={(e) => { setErr(null); setWords(e.target.value); }} onKeyDown={keys} />}
+      </>}
+      {asBlocks && words.length > 10000 && <p className="dp-blog-err" role="alert">This post is over 10,000 characters.</p>}
       <VisPicker value={vis} onChange={(v) => { setErr(null); setVis(v); }} />
       {err && <p className="dp-blog-err" role="alert">{err}</p>}
       <div className="dp-gate-bar">
@@ -1474,7 +1630,7 @@ function PostEntry({ post, username, canAct, onGate, commentCount, liked, likes,
       ) : (
         <>
           {post.title && <h3 className="dp-title">{post.title}</h3>}
-          {post.format === "text" ? (detail ? <Markdown source={post.body} /> : <Clamp><Markdown source={post.body} /></Clamp>) : <div className="dp-mv"><MediaView items={post.items} /></div>}
+          {post.format === "text" ? (detail ? <Markdown source={post.body} media={post.items} /> : <Clamp><Markdown source={post.body} media={post.items} /></Clamp>) : <div className="dp-mv"><MediaView items={post.items} /></div>}
           {post.format !== "text" && post.caption && <p className="dp-caption">{linkText(post.caption, `cap${post.id}`)}</p>}
         </>
       )}
@@ -1803,13 +1959,20 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
   const [draftId] = useState(() => draft?.id || newDraftId());
   const [format, setFormat] = useState(draft?.format || "text");
   const [title, setTitle] = useState(draft?.title || "");
-  const [body, setBody] = useState(draft?.body || "");
   const [caption, setCaption] = useState(draft?.caption || "");
   const [visibility, setVisibility] = useState(draft?.visibility || "public");
   const [files, setFiles] = useState(() => (draft?.files || []).map((f) => ({
     id: `f${++fileCounter}`, type: f.type, name: f.name, file: f.file, mute: f.mute, trim: f.trim,
     src: URL.createObjectURL(f.file), job: startMediaJob(f.file, { mute: f.mute, trim: f.trim }),
   })));
+  // A text post is edited as blocks but kept as Markdown: a draft stores its body, where
+  // ![caption](media:N) is the draft's Nth file. An image block points at one of files.
+  const [blocks, setBlocks] = useState(() => toBlocks(draft?.body || "")
+    .map((b) => (b.kind === "image" ? { ...b, fileId: files[b.seq - 1]?.id } : b))
+    .filter((b) => b.kind === "text" || b.fileId));
+  const imageBlocks = blocks.filter((b) => b.kind === "image");
+  const fileOf = (b) => files.find((f) => f.id === b.fileId);
+  const body = fromBlocks(blocks, (b) => imageBlocks.indexOf(b) + 1); // kept in every format, so switching tabs loses no text
   const [closeFailed, setCloseFailed] = useState(false);
   const [showDrafts, setShowDrafts] = useState(false);
   const [preview, setPreview] = useState(false);
@@ -1860,7 +2023,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
   // Drafts. The key says what a save would store; nothing is written while it hasn't changed.
   const hasContent = Boolean(title.trim() || body.trim() || caption.trim() || files.length);
   const filesKey = files.map((f) => `${f.id}:${f.mute}:${JSON.stringify(f.trim)}`).join("|");
-  const contentKey = JSON.stringify([format, title, body, caption, visibility, filesKey]);
+  const contentKey = JSON.stringify([format, title, body, caption, visibility, filesKey, blocks.map((b) => b.kind === "text" ? b.text : `${b.fileId}:${b.caption}`)]);
   const savedKey = useRef(contentKey);
   const stored = useRef(Boolean(draft)); // a draft row exists for this post
   const saveTimer = useRef(null);
@@ -1868,9 +2031,11 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
     if (published.current || contentKey === savedKey.current) return true;
     try {
       if (hasContent) {
+        // A text post's files are its images, in the order they appear.
+        const keep = format === "text" ? imageBlocks.map(fileOf).filter(Boolean) : files;
         await onSaveDraft({
           id: draftId, format, title, body, caption, visibility, updatedAt: Date.now(),
-          files: files.map((f) => ({ type: f.type, name: f.name, file: f.file, mute: f.mute, trim: f.trim })),
+          files: keep.map((f) => ({ type: f.type, name: f.name, file: f.file, mute: f.mute, trim: f.trim })),
         });
         stored.current = true;
       } else if (stored.current) {
@@ -1917,7 +2082,7 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
   const accept = format === "image" ? "image/*" : format === "video" ? "video/*" : "image/*,video/*";
   const failed = files.some((f) => f.job.getState().status === "error");
   const outOfPosts = quota?.remaining === 0;
-  const valid = !outOfPosts && (format === "text" ? body.trim().length > 0 : files.length > 0 && !failed);
+  const valid = !outOfPosts && (format === "text" ? body.trim().length > 0 && body.length <= 10000 && !failed : files.length > 0 && !failed);
 
   function addFiles(list) {
     const ok = Array.from(list || []).filter((f) =>
@@ -1943,7 +2108,20 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
   // Stop a file's job and free its preview URLs.
   function forget(f) { f.job.cancel(); dropOpt(f.job); URL.revokeObjectURL(f.src); }
   function removeFile(f) { forget(f); setFiles((prev) => prev.filter((x) => x.id !== f.id)); }
-  function switchFormat(k) { files.forEach(forget); setFormat(k); setFiles([]); setPreview(false); }
+  function switchFormat(k) {
+    files.forEach(forget); setFormat(k); setFiles([]); setPreview(false);
+    setBlocks((bs) => { const t = bs.filter((b) => b.kind === "text"); return t.length ? t : [textBlock()]; });
+  }
+  // Images in a text post: each one a new block at the end.
+  function addImageBlocks(list) {
+    const ok = Array.from(list || []).filter((f) => f.type.startsWith("image/")).slice(0, MAX_ITEMS - imageBlocks.length);
+    if (!ok.length) return;
+    const mapped = ok.map((f) => ({
+      id: `f${++fileCounter}`, type: "image", src: URL.createObjectURL(f), name: f.name, file: f, mute: false, trim: null, job: startMediaJob(f),
+    }));
+    setFiles((prev) => [...prev, ...mapped]);
+    setBlocks((bs) => [...bs, ...mapped.map((f) => ({ id: newBlockId(), kind: "image", caption: "", fileId: f.id }))]);
+  }
   // Muting re-runs the video's optimization without the audio track, so the upload has no sound.
   function setMute(f, mute) {
     f.job.cancel(); dropOpt(f.job);
@@ -1972,15 +2150,16 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
     if (!valid) return;
     runPublish(async () => {
       clearTimeout(saveTimer.current);
-      // A media post keeps its draft until the upload finishes, so a failed upload isn't lost.
-      if (format !== "text") await persist();
+      // A post with files keeps its draft until the upload finishes, so a failed upload isn't lost.
+      if (format !== "text" || imageBlocks.length) await persist();
       published.current = true;
       // A carousel needs 2 to 10 files (the database refuses fewer), so one file posts as a photo or video.
       const kind = format === "carousel" && files.length === 1 ? files[0].type : format;
       const ok = await onPublish({
         id: Date.now(), mine: true, createdAt: Date.now(), likes: 0,
         format: kind, title: title.trim() || null, body, caption: caption.trim(), visibility,
-        items: files.map((f) => ({ type: f.type, src: f.src, job: f.job, mute: f.mute })),
+        items: (format === "text" ? imageBlocks.map(fileOf) : files)
+          .map((f, i) => ({ seq: i + 1, type: f.type, src: f.src, job: f.job, mute: f.mute })),
       }, { draftId, draftSaved: stored.current });
       if (ok === false) published.current = false;
     });
@@ -2041,13 +2220,17 @@ function Composer({ onClose, onPublish, quota, draft, drafts = [], onSaveDraft, 
           <input ref={titleRef} className="dp-in-title" placeholder="Title (optional)" aria-label="Title" value={title} onChange={(e) => setTitle(e.target.value)} />
 
           {format === "text" && (
-            <div>
-              <MarkdownTools taRef={taRef} value={body} setValue={setBody} preview={preview} setPreview={setPreview} />
-              {preview
-                ? (body.trim() ? <Markdown source={body} /> : <p className="dp-empty">Nothing to preview yet.</p>)
-                : <textarea ref={taRef} className="dp-in-body" aria-label="Post" placeholder="What's on your mind? Markdown works here." value={body} onChange={(e) => setBody(e.target.value)} />}
-            </div>
+            <BlockEditor blocks={blocks} setBlocks={setBlocks} preview={preview} setPreview={setPreview}
+              placeholder="What's on your mind? Markdown works here."
+              renderPreview={() => (body.trim()
+                ? <Markdown source={body} media={imageBlocks.map((b, i) => ({ seq: i + 1, type: "image", src: srcOf(fileOf(b)) }))} />
+                : <p className="dp-empty">Nothing to preview yet.</p>)}
+              imageSrc={(b) => srcOf(fileOf(b))}
+              imageStatus={(b) => <MediaStatus job={fileOf(b).job} type="image" dev={dev} />}
+              onAddImages={addImageBlocks} imagesLeft={MAX_ITEMS - imageBlocks.length}
+              onRemoveImage={(b) => { const f = fileOf(b); if (f) removeFile(f); }} />
           )}
+          {format === "text" && body.length > 10000 && <p className="dp-blog-err" role="alert">This post is over 10,000 characters.</p>}
 
           {(format === "image" || format === "video") && (
             single ? (
@@ -2612,9 +2795,10 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
           <div className="dp-grid">
             {posts.map((p, i) => (
               <Tile key={p.id} label={p.title || `Open post ${i + 1}`} onOpen={() => onOpen(i)} onMenu={() => onMenu(p)}>
-                {p.format === "text"
-                  ? <span className="dp-tile-text">{p.title || plainText(p.body)}</span>
-                  : <Thumb item={p.items[0]} />}
+                {tileItem(p)
+                  ? <Thumb item={tileItem(p)} />
+                  : <span className="dp-tile-text">{p.title || plainText(p.body)}</span>}
+                {p.format === "text" && tileItem(p) && <span className="dp-badge" aria-label="Text with images"><AlignLeft size={16} /></span>}
                 {p.mine && <VisBadge v={visOf(p)} className="dp-vis dp-vis-tile" />}
                 {p.format === "video" || (p.format === "carousel" && p.items.length > 1) ? (
                   <span className="dp-badge">{p.format === "video" ? <Play size={16} fill="currentColor" /> : <Images size={16} />}</span>
@@ -2938,7 +3122,7 @@ function StoryViewer({ posts, index, setIndex, onClose, onMenu, paused, username
           {isText ? (
             <div className="dp-story-text">
               {post.title && <h3 className="dp-title">{post.title}</h3>}
-              <Markdown source={post.body} />
+              <Markdown source={post.body} media={post.items} />
             </div>
           ) : (
             <div className="dp-mv"><MediaView items={post.items} viewer autoplay={autoplay} sound={sound} at={slide} onChange={setSlide} play={play} /></div>
@@ -3708,6 +3892,7 @@ export default function App() {
       try {
         ({ post_id: id } = await publishMediaPost({
           type: toDbType(p.format), title: p.title, caption: p.caption || null, visibility: visOf(p), items: results,
+          content: p.format === "text" ? p.body : null,
           onProgress: ({ done, total }) => { if (total > 1) setToast(`Uploading ${done} of ${total}`); },
         }));
       } catch (e) { console.error("Upload failed", e); logAction("post.create_failed", { format: p.format, code: e.code, error: e.message }); drop(errorText(e, "publish")); return; }
@@ -3718,7 +3903,7 @@ export default function App() {
     const done = items.map((it, i) => {
       const r = results[i];
       URL.revokeObjectURL(it.src);
-      return { type: it.type, src: URL.createObjectURL(r.file), ...(it.type === "video" ? { poster: URL.createObjectURL(r.preview) } : {}), media: r };
+      return { seq: it.seq, type: it.type, src: URL.createObjectURL(r.file), ...(it.type === "video" ? { poster: URL.createObjectURL(r.preview) } : {}), media: r };
     });
     logAction("post.create", { post_id: id, format: p.format, files: results.length, bytes, ms: Math.round(t2 - t0) });
     setPosts((ps) => ps.map((x) => (x.id === p.id ? { ...x, id, items: done, status: "posted" } : x)));
@@ -3941,7 +4126,7 @@ export default function App() {
               else { setView("user"); setArg(username); pushPath(`/u/${username}`); }
               window.scrollTo(0, 0);
             };
-            if (p.format === "text") {
+            if (p.format === "text" && !p.items.length) {
               let saved = {};
               if (supabase) {
                 try { saved = await createTextPost(uid, { title: p.title, body: p.body, visibility: visOf(p) }); }

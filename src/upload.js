@@ -134,9 +134,10 @@ async function finalize(postId, rows, itemFor, signal) {
   }
 }
 
-export async function publishMediaPost({ type, title, caption, visibility = "public", items, onProgress, signal }) {
+// content: a text post's text (type "text", images only), placing each image with ![caption](media:N).
+export async function publishMediaPost({ type, title, caption, content = null, visibility = "public", items, onProgress, signal }) {
   if (signal?.aborted) throw aborted();
-  const { post_id, media } = await call("media/prepare", { type, title, caption, visibility, media: items.map(describe) });
+  const { post_id, media } = await call("media/prepare", { type, title, caption, content, visibility, media: items.map(describe) });
   const itemFor = (row) => items[row.sequence - 1];
   await uploadAll(media, itemFor, onProgress, signal);
   await finalize(post_id, media, itemFor, signal);
