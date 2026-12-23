@@ -31,7 +31,7 @@ npm run build
 
 ### Text posts with images
 
-A text post is written as blocks: text and images, added at the end with + Text and + Image and moved with the arrows (text moves between blocks by cut and paste). Up to 10 images, photos only. The post is stored as Markdown in `content`, where a paragraph that is only `![caption](media:N)` shows image N (its `post_media.sequence`) there, caption under it; only the post's own images, never an outside address. A text post with no images is still a plain insert; with images it goes through `prepare_post` with type `text` and `p_content`, like a media post. After publishing, words and captions can be edited and images moved or removed, but not added; a removed image's file stays until the post is deleted.
+A text post is written as blocks: text and images, added at the end with + Text and + Image and moved with the arrows (text moves between blocks by cut and paste). Up to 10 images, photos only. The post is stored as Markdown in `content`, where a paragraph that is only `![caption](media:N)` shows image N (its `post_media.sequence`) there, caption under it (`]` and `\` in a caption are stored as `\]` and `\\`); only the post's own images, never an outside address. A text post with no images is still a plain insert; with images it goes through `prepare_post` with type `text` and `p_content`, like a media post. After publishing, words and captions can be edited and images moved or removed, but not added; a removed image's file stays until the post is deleted.
 
 ### Drafts
 

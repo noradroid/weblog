@@ -1015,10 +1015,12 @@ function inline(text, base) {
 
 // Images in a text post: a paragraph that is only ![caption](media:N) shows the post's image N
 // (its sequence) there, with the caption under it. Only the post's own images, never an address.
-const IMG_MARK = /^!\[([^\]\n]*)\]\(media:(\d{1,2})\)$/;
-const IMG_MARK_ALL = /!\[[^\]\n]*\]\(media:\d{1,2}\)/g;
-const hasImageMarks = (md) => /!\[[^\]\n]*\]\(media:\d{1,2}\)/.test(md || "");
-const markCaption = (s) => (s || "").replace(/[\]\n\r]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+// In a caption, ] and \ are stored as \] and \\, so a ] in it doesn't end it.
+const IMG_MARK = /^!\[((?:\\.|[^\]\\\n])*)\]\(media:(\d{1,2})\)$/;
+const IMG_MARK_ALL = /!\[(?:\\.|[^\]\\\n])*\]\(media:\d{1,2}\)/g;
+const hasImageMarks = (md) => /!\[(?:\\.|[^\]\\\n])*\]\(media:\d{1,2}\)/.test(md || "");
+const markCaption = (s) => (s || "").replace(/\s+/g, " ").trim().slice(0, 200).replace(/[\]\\]/g, "\\$&");
+const readCaption = (s) => s.replace(/\\([\]\\])/g, "$1");
 const mediaFor = (items, n) => (items || []).find((it) => it.seq === n) || (items || [])[n - 1];
 // The item a post's tile shows. For a text post that is the first image still in its text: one
 // removed in an edit stays in items. None means the tile shows the text.
@@ -1043,7 +1045,7 @@ function toBlocks(md) {
   const flush = () => { if (text.length) { out.push(textBlock(text.join("\n\n"))); text = []; } };
   for (const para of (md || "").split(/\n{2,}/)) {
     const m = IMG_MARK.exec(para.trim());
-    if (m) { flush(); out.push({ id: newBlockId(), kind: "image", caption: m[1], seq: Number(m[2]) }); }
+    if (m) { flush(); out.push({ id: newBlockId(), kind: "image", caption: readCaption(m[1]), seq: Number(m[2]) }); }
     else text.push(para);
   }
   flush();
@@ -1074,10 +1076,11 @@ function Markdown({ source, media }) {
         if (img) {
           const it = mediaFor(media, Number(img[2]));
           if (!it || it.type !== "image") return null;
+          const caption = readCaption(img[1]);
           return (
             <figure key={i} className="dp-fig">
-              <img src={it.src} alt={img[1]} loading="lazy" draggable={false} />
-              {img[1] && <figcaption>{img[1]}</figcaption>}
+              <img src={it.src} alt={caption} loading="lazy" draggable={false} />
+              {caption && <figcaption>{caption}</figcaption>}
             </figure>
           );
         }
