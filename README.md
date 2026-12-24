@@ -134,10 +134,20 @@ Saves and save folders below are designed and tested but held in `migrations_hol
 | Caller | Allowed |
 |---|---|
 | anon | read profiles, blog settings, posted public and profile posts (unlisted ones only by id, see Post visibility), their media, stats, tags and comments (deleted ones are blank) |
-| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; change it at most once every 14 days, `weblog.username_change_days`, refused with `PT429` sooner); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private); follow; see their own follows, followers and friends (not other users'); subscribe to tags (private); `delete_post`, `delete_comment` |
-| service_role (Vercel functions) | `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post`, `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
+| authenticated | create own profile once (username: 3 to 30 of `a-z 0-9 . _`, at least two letters or digits, no leading, trailing or double dot, not reserved; change it at most once every 14 days, `weblog.username_change_days`, refused with `PT429` sooner); customise own blog (name up to 40 characters, description up to 300, layout `grid` or `feed`, palette `mist`, `heather` or `news`, effect `none`, `snow`, `rain`, `fire`, `sunny`, `leaves`, `food` or `cakes`); insert text posts; edit title/content/caption; comment; like; save (private); follow; see their own follows, followers and friends (not other users'); subscribe to tags (private); `delete_post`, `delete_comment`, `request_account_deletion`, `restore_account` |
+| service_role (Vercel functions) | `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post`, `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged`, `list_misplaced_media`, `list_accounts_to_delete`, `delete_account` |
 
 Allowed values for `type`, `status`, `kind` and `relationship` are plain text, checked in code (`prepare_post` checks type, kind and mime).
+
+### Account deletion
+
+Settings > Delete account calls `request_account_deletion()`, which sets `user_profiles.deletion_requested_at`, then signs the user out everywhere. That column is both the "pending" flag and the queue; `deleted_at` isn't used, so nothing about the content changes.
+
+- **While pending**, RLS hides the profile, blog settings, posts (with their media, stats and tags), comments and the notifications they caused from everyone else. The username stays taken (`username_taken()` counts it, since a select can't see the row). `api/account/media` moves the user's files from the public `media` bucket to the private `media_hidden` one, so direct file links stop working. A browser or CDN that already cached a file can keep showing its copy for a while.
+- **Coming back**: a new Google sign-in calls `restore_account()`, which sets the column to null and moves the files back; each post is under its own visibility again. A session left over from before the deletion is signed out instead.
+- **After 30 days** (`weblog.account_deletion_days`) the cleanup cron calls `delete_account`, which deletes the auth user and everything they made. A comment that someone else replied to stays as a blank deleted comment with no author. The same email can then sign up as a new account.
+
+A new table that references `user_profiles` or `posts` must be added to `delete_account` (the held `user_saves` and `save_folders` too, when they are deployed). Drafts are only in the user's browser and stay there.
 
 ### Media storage
 
@@ -163,6 +173,7 @@ Each limit is set per environment in two places that must match: a Vercel env va
 | Media files per day | 40 | (none, the database only) | `weblog.daily_upload_limit` |
 | Max photo size | 10 MB | `VITE_MAX_IMAGE_MB` | `weblog.max_image_mb` |
 | Max video size | 50 MB | `VITE_MAX_VIDEO_MB` | `weblog.max_video_mb` |
+| Days before a deleted account is gone | 30 | (none, `DELETION_DAYS` in `src/account.js`) | `weblog.account_deletion_days` |
 | Days between handle changes | 14 | (none, `HANDLE_CHANGE_DAYS` in `App.jsx`) | `weblog.username_change_days` |
 
 Set a database setting (read by `weblog.app_setting_int`) in the SQL editor: `alter database postgres set weblog.daily_post_limit = '4';`. New connections use it. `VITE_*` values are built into the app, so changing one needs a redeploy.
@@ -173,7 +184,8 @@ A Vercel cron calls `api/cron/cleanup` once a day, around 03:00 SGT (Hobby runs 
 
 1. `cleanup_stale_drafts`: posts still `pending_upload` after a day, and file swaps never committed, are soft-deleted.
 2. `list_purgeable_media`: deleted media whose files are still in the bucket (no grace period) is removed, then `mark_media_purged`.
-3. `list_orphan_media_objects`: files in the bucket with no live row (for example an upload that finished after its post was discarded) are removed.
+3. `list_accounts_to_delete`, then `delete_account` for each: accounts deleted 30 days ago. Then `list_misplaced_media`: files of deleted or restored accounts still in the wrong bucket.
+4. `list_orphan_media_objects`: files in the bucket with no live row (for example an upload that finished after its post was discarded) are removed.
 
 Deleting a post (`api/posts/delete`), discard and commit delete files right away; the cron is the backstop. A draft is stale 24 hours after it was created, not at a day boundary, so one made at 02:59 is left alone by that night's run and cleaned up the next.
 
@@ -246,7 +258,7 @@ There is no separate backend for plain CRUD. Supabase turns the tables into a RE
 | Delete post | `api/posts/delete` (Vercel, removes the files too); RPC `delete_post` also works but leaves the files for the cron |
 | Delete comment | RPC `delete_comment` (soft delete) |
 | Photo / video / carousel post, file swap, discard | service role only, via Vercel functions: `prepare_post`, `confirm_media`, `finalize_post`, `replace_media`, `commit_post_media`, `discard_pending_post` |
-| Cleanup and purge | service role only: `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged` |
+| Cleanup and purge | service role only: `cleanup_stale_drafts`, `list_purgeable_media`, `mark_media_purged`, `list_misplaced_media`, `list_accounts_to_delete`, `delete_account` |
 
 The Vercel functions in `api/` call the service-role functions. Not written yet: the frontend calls for everything except blog settings and uploads.
 

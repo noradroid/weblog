@@ -24,6 +24,14 @@ export async function fetchComments(postId, userId) {
     .eq("post_id", postId).order("created_at", { ascending: true }), postId);
   if (error) throw error;
   const list = data.map((row) => toComment(row, userId));
+  // A comment by someone whose account is being deleted isn't returned. If others replied to it, a
+  // blank one keeps its place.
+  const seen = new Set(list.map((c) => c.id));
+  for (const c of [...list]) {
+    if (!c.parent || seen.has(c.parent)) continue;
+    seen.add(c.parent);
+    list.push({ id: c.parent, handle: "unknown", mine: false, parent: null, text: "", createdAt: c.createdAt, likes: 0, edited: false, deleted: true, liked: false });
+  }
   if (userId && list.length) {
     const { data: likes, error: e2 } = await supabase.from("comment_user_likes").select("comment_id")
       .eq("user_id", userId).in("comment_id", list.map((c) => c.id));

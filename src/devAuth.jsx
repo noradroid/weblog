@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { supabase } from "./supabase.js";
+import { DELETION_DAYS, requestAccountDeletion, restoreAccount, usernameTaken } from "./account.js";
 
 export const SSO_ENABLED = import.meta.env.VITE_SSO_ENABLED === "true";
 export const DEV_BYPASS = import.meta.env.DEV && !SSO_ENABLED;
@@ -24,7 +25,7 @@ export function DevAuthProvider(props) {
 
 async function fetchProfile(session) {
   if (!session) return null;
-  const { data, error } = await supabase.from("user_profiles").select("id, username, username_changed_at").eq("id", session.user.id).maybeSingle();
+  const { data, error } = await supabase.from("user_profiles").select("*").eq("id", session.user.id).maybeSingle();
   if (error) throw error;
   return data ?? null;
 }
@@ -43,6 +44,7 @@ function LocalDevAuth({ Context, children }) {
   const [session, setSession] = useState(null);
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [restored, setRestored] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -66,11 +68,15 @@ function LocalDevAuth({ Context, children }) {
     profile,
     profileError: false,
     loading,
+    restored,
     retryProfile: async () => {},
     signInWithGoogle: async () => {
       try {
         const s = await startSession();
         const p = await fetchProfile(s);
+        const pending = Boolean(p?.deletion_requested_at);
+        if (pending) await restoreAccount();
+        setRestored(pending);
         save({ ...load(), signedIn: true });
         setSession(s); setProfile(p);
         return { error: null };
@@ -85,11 +91,14 @@ function LocalDevAuth({ Context, children }) {
       setSession(null); setProfile(null);
       return { error: null };
     },
-    isUsernameTaken: async (username) => {
-      const { data, error } = await supabase.from("user_profiles").select("id").eq("username", username).maybeSingle();
-      if (error) throw error;
-      return !!data;
+    deleteAccount: async () => {
+      const at = await requestAccountDeletion();
+      save({ ...load(), signedIn: false });
+      await supabase.auth.signOut({ scope: "local" });
+      setSession(null); setProfile(null);
+      return at;
     },
+    isUsernameTaken: usernameTaken,
     changeUsername: async (username) => {
       const { data, error } = await supabase.from("user_profiles").update({ username })
         .eq("id", session.user.id).select("id, username, username_changed_at").single();
@@ -124,14 +133,17 @@ function MemoryDevAuth({ Context, children }) {
     profile,
     profileError: false,
     loading: false,
+    restored: Boolean(state.restored),
     retryProfile: async () => {},
-    signInWithGoogle: async () => { update({ signedIn: true }); return { error: null }; },
-    signOut: async () => { update({ signedIn: false }); return { error: null }; },
+    signInWithGoogle: async () => { update({ signedIn: true, deleting: false, restored: Boolean(state.deleting) }); return { error: null }; },
+    signOut: async () => { update({ signedIn: false, restored: false }); return { error: null }; },
+    deleteAccount: async () => {
+      update({ signedIn: false, deleting: true, restored: false });
+      return Date.now() + DELETION_DAYS * 24 * 3600 * 1000;
+    },
     isUsernameTaken: async (username) => {
       if (!supabase) return false;
-      const { data, error } = await supabase.from("user_profiles").select("id").eq("username", username).maybeSingle();
-      if (error) return false;
-      return !!data;
+      try { return await usernameTaken(username); } catch { return false; }
     },
     createProfile: async (username) => { update({ username }); return null; },
     changeUsername: async (username) => { update({ username, usernameChangedAt: new Date().toISOString() }); return null; },

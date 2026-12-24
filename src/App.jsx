@@ -15,6 +15,7 @@ import { listDrafts, putDraft, deleteDraft, newDraftId } from "./drafts.js";
 import { fetchComments, addComment, editComment, deleteComment, likePost, likeComment, fetchLikedPosts, fetchTagSubs, setTagSub, fetchTagCounts, fetchFollows, setFollow } from "./social.js";
 import { DEFAULT_BLOG, NAME_MAX, DESCRIPTION_MAX, fetchBlog, saveBlog } from "./blog.js";
 import { hasUnread, fetchNotifications, markAllRead, fetchNotifySettings, saveNotifySetting } from "./notifications.js";
+import { DELETION_DAYS } from "./account.js";
 import { EFFECTS, EFFECTS_CSS, BlogEffect } from "./effects.jsx";
 
 /*
@@ -2358,11 +2359,14 @@ function TagPage({ tag, posts, subscribed, onSubscribe, entry }) {
 }
 
 // Your account and how the app works for you. How your blog looks to readers is in Customise.
-function SettingsPage({ uid, handleField, autoplay, setAutoplay, subs, count, onUnsubscribe, onLogout, onBack, onError }) {
+function SettingsPage({ uid, username, handleField, autoplay, setAutoplay, subs, count, onUnsubscribe, onLogout, onDeleteAccount, onBack, onError }) {
   const nav = React.useContext(Nav);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const notifyRef = useRef(null);
   const closeNotify = React.useCallback(() => { setNotifyOpen(false); notifyRef.current?.focus(); }, []);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const deleteRef = useRef(null);
+  const closeDelete = React.useCallback(() => { setDeleteOpen(false); deleteRef.current?.focus(); }, []);
   const topics = [...subs].map((t) => ({ t, n: count(t) })).sort((a, b) => a.t.localeCompare(b.t));
   return (
     <div className="dp-row">
@@ -2414,8 +2418,44 @@ function SettingsPage({ uid, handleField, autoplay, setAutoplay, subs, count, on
         <section className="dp-set-sec">
           <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
         </section>
+        <section className="dp-set-sec" aria-labelledby="set-delete">
+          <h2 className="dp-set-h" id="set-delete">Delete account</h2>
+          <p className="dp-set-note">Hides your blog and everything you've posted, then deletes it for good after {DELETION_DAYS} days.</p>
+          <button type="button" className="dp-btn-s" data-danger ref={deleteRef} aria-haspopup="dialog" onClick={() => setDeleteOpen(true)}>Delete account</button>
+        </section>
       </div>
+      {deleteOpen && <DeleteAccountDialog username={username} onConfirm={onDeleteAccount} onError={onError} onClose={closeDelete} />}
       {notifyOpen && <NotifyDialog uid={uid} onError={onError} onClose={closeNotify} />}
+    </div>
+  );
+}
+
+function DeleteAccountDialog({ username, onConfirm, onError, onClose }) {
+  const [busy, run] = useBusy();
+  const cancel = useRef(null);
+  useEffect(() => { cancel.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape" && !busy) onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose, busy]);
+  const confirm = () => run(async () => {
+    try { await onConfirm(); }
+    catch (e) { console.error("Couldn't delete the account", e); onError(e, "delete your account"); }
+  });
+  return (
+    <div className="dp-scrim dp-scrim-c" onClick={() => { if (!busy) onClose(); }}>
+      <div className="dp-gate" role="dialog" aria-modal="true" aria-labelledby="del-h" aria-describedby="del-p" onClick={(e) => e.stopPropagation()}>
+        <h2 className="dp-gate-h" id="del-h">Delete @{username}?</h2>
+        <div id="del-p">
+          <p className="dp-gate-p">Your blog, posts and comments are hidden from everyone right away, and you're signed out on all your devices.</p>
+          <p className="dp-gate-p">After {DELETION_DAYS} days everything is deleted for good. To keep your account, sign in again with the same Google account before then.</p>
+        </div>
+        <div className="dp-gate-bar">
+          <button type="button" className="dp-btn-s" ref={cancel} disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="button" className="dp-btn-s" data-danger-solid aria-busy={busy} onClick={confirm}><Busy busy={busy}>Delete account</Busy></button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -2748,7 +2788,7 @@ function Profile({ username, own = true, badge, follow, posts, blog = DEFAULT_BL
   const [editing, setEditing] = useState(false);
   const nav = React.useContext(Nav);
   if (!own && !exists && !badge && !follow && posts.length === 0 && !person(username)) {
-    return <div className="dp-row"><p className="dp-main dp-empty">There's no account called @{username}.</p></div>;
+    return <div className="dp-row"><p className="dp-main dp-empty">This blog isn't available.</p></div>;
   }
   const asFeed = blog.layout === "feed" && tab === "posts" && posts.length > 0;
   return (<>
@@ -3339,7 +3379,7 @@ function Controls({ theme, setTheme, look, setLook, lockedPalette, className = "
   );
 }
 
-function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest, error }) {
+function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest, error, notice }) {
   // A real sign-in leaves the page for Google, so the spinner stays on until it does.
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -3369,6 +3409,7 @@ function SignIn({ theme, setTheme, look, setLook, onLogin, onGuest, error }) {
         <div className="dp-stack">
           <button type="button" className="dp-oauth" data-solid="true" aria-busy={busy} onClick={login}><Busy busy={busy}>Continue with Google</Busy></button>
           {error && <p className="dp-status" data-state="unsaved" role="alert">{error}</p>}
+          {notice && !error && <p className="dp-status" role="status">{notice}</p>}
           <button type="button" className="dp-textlink" style={{ justifySelf: "start", fontSize: 16, marginTop: 12 }} onClick={onGuest}>Keep reading as a guest</button>
         </div>
       </main>
@@ -3446,11 +3487,22 @@ function ChooseHandle({ theme, setTheme, look, setLook, suggestion, onConfirm, i
 }
 
 // ------------------------------------------------------------------- app ----
+// A message for the main page, kept across the reload that follows deleting an account.
+const NOTICE_KEY = "strayblog:notice";
+function takeNotice() {
+  try {
+    const n = sessionStorage.getItem(NOTICE_KEY);
+    sessionStorage.removeItem(NOTICE_KEY);
+    return n;
+  } catch { return null; /* storage blocked */ }
+}
+
 export default function App() {
   const [theme, setTheme] = useState("light");
   const [look, setLookState] = useState(DEFAULT_LOOK);
   const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
-  const { session, profile, loading, signInError, signInWithGoogle, signOut, isUsernameTaken, createProfile, changeUsername } = useAuth();
+  const { session, profile, loading, signInError, signInWithGoogle, signOut, isUsernameTaken, createProfile, changeUsername, deleteAccount, restoring, restored } = useAuth();
+  const [notice] = useState(takeNotice);
   const dev = useFlag("dev_mode");
   const [auth, setAuth] = useState(() => (["feed", "post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
   const [username, setUsername] = useState(null);
@@ -3495,6 +3547,7 @@ export default function App() {
   const [drafts, setDrafts] = useState([]);
   const [uploadingDrafts, setUploadingDrafts] = useState(() => new Set()); // drafts whose post is uploading
   const [toast, setToast] = useState(null);
+  useEffect(() => { if (restored) setToast("Welcome back. Your account won't be deleted."); }, [restored]);
   const [quota, setQuota] = useState(null);
   // Blog settings by handle (null: no account), and your unsaved changes while customising.
   const [blogs, setBlogs] = useState({});
@@ -3526,7 +3579,7 @@ export default function App() {
     if (loading) return;
     if (auth === "login" || auth === "handle" || view === "home") { document.title = "strayblog | your microblogging platform"; return; }
     const name = view === "post" ? authorPost && (authorPost.title?.trim() || `Post by @${authorHandle}`)
-      : view === "user" ? (!supabase || arg in blogs) && (blogs[arg]?.name || `@${arg}`)
+      : view === "user" ? (!supabase || blogs[arg]) && (blogs[arg]?.name || `@${arg}`)
       : view === "tag" ? `#${arg}`
       : authed && view === "activity" ? "Activity"
       : authed && view === "settings" ? "Settings" : "Feed";
@@ -3729,14 +3782,20 @@ export default function App() {
     }
   }, [view, postId, onePosts, posts, username]);
 
-  if (loading) return null;
+  if (loading) {
+    return restoring ? (
+      <Shell theme={theme} look={look}>
+        <main className="dp-auth"><p role="status"><Spinner /> Restoring your account</p></main>
+      </Shell>
+    ) : null;
+  }
 
   const goFeed = () => { setView("feed"); setPostId(null); pushPath("/feed"); window.scrollTo(0, 0); };
 
   if (auth === "login" || (guest && view === "home")) {
     return (
       <SignIn theme={theme} setTheme={setTheme} look={look} setLook={setLook} onGuest={() => { setAuth("guest"); if (!["feed", "post", "user", "tag"].includes(view)) goFeed(); }}
-        onLogin={signInWithGoogle} error={signInError} />
+        onLogin={signInWithGoogle} error={signInError} notice={notice} />
     );
   }
   if (auth === "handle") {
@@ -3755,6 +3814,12 @@ export default function App() {
   const saveDraft = async (d) => { await putDraft({ ...d, owner: draftOwner }); reloadDrafts(); };
   const dropDraft = async (id) => { await deleteDraft(id); reloadDrafts(); };
   const logout = () => { forgetActivity(); signOut(); setAuth("login"); setUsername(null); setView("home"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
+  // Reloads, so nothing of the account stays in this tab's memory.
+  const removeAccount = async () => {
+    const at = await deleteAccount();
+    try { sessionStorage.setItem(NOTICE_KEY, `Your account will be deleted on ${fmtDate(at)}. Sign in before then to keep it.`); } catch { /* storage blocked */ }
+    window.location.replace("/");
+  };
   const goProfile = () => { setStory(null); setArg(username); setView("user"); pushPath(`/u/${username}`); window.scrollTo(0, 0); };
   // comment: open the post scrolled to that comment; comments: scrolled to the comments.
   const openPost = (id, { edit = false, comment = null, comments = false } = {}) => {
@@ -4082,7 +4147,7 @@ export default function App() {
           <TagPage tag={arg} posts={tagPagePosts}
             subscribed={subs.has(arg)} onSubscribe={() => toggleSub(arg)} entry={entry} />
         ) : view === "settings" && authed ? (
-          <SettingsPage uid={uid} autoplay={autoplay} setAutoplay={setAutoplay} onLogout={logout} onBack={goProfile}
+          <SettingsPage uid={uid} username={username} onDeleteAccount={removeAccount} autoplay={autoplay} setAutoplay={setAutoplay} onLogout={logout} onBack={goProfile}
             handleField={<HandleField username={username} changedAt={profile?.username_changed_at} isTaken={isUsernameTaken} onRename={renameHandle} />}
             subs={subs} count={(t) => (tagCounts[t] ?? 0) + live.filter((p) => !p.remote && postTags(p).includes(t)).length} onUnsubscribe={toggleSub}
             onError={(e, action) => setToast(errorText(e, action))} />

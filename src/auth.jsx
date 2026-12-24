@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { supabase } from "./supabase.js";
 import { logAction } from "./log.js";
+import { requestAccountDeletion, restoreAccount, usernameTaken } from "./account.js";
 import { DEV_BYPASS, DevAuthProvider } from "./devAuth.jsx";
 
 const AuthContext = createContext(null);
@@ -36,26 +37,28 @@ async function googleRedirect() {
   return { error: null };
 }
 
-// Finishes a direct Google sign-in on /auth/callback. Returns an error message, or null.
+// Finishes a direct Google sign-in on /auth/callback. Returns { error: message } or { fresh: true },
+// or {} when there was nothing to finish.
 async function googleReturn() {
-  if (window.location.pathname !== CALLBACK) return null;
+  if (window.location.pathname !== CALLBACK) return {};
   const h = new URLSearchParams(window.location.hash.slice(1));
-  if (!h.has("id_token") && !h.has("error")) return null;
+  if (!h.has("id_token") && !h.has("error")) return {};
   // Keep the token out of the address bar and history.
   window.history.replaceState(null, "", CALLBACK);
   let saved = {};
   try { saved = JSON.parse(sessionStorage.getItem(GOOGLE_KEY)) || {}; sessionStorage.removeItem(GOOGLE_KEY); } catch { /* storage blocked */ }
-  if (h.has("error")) return h.get("error") === "access_denied" ? null : "Sign-in failed. Try again.";
-  if (!saved.state || h.get("state") !== saved.state) return "Sign-in failed. Start again from this tab.";
+  if (h.has("error")) return h.get("error") === "access_denied" ? {} : { error: "Sign-in failed. Try again." };
+  if (!saved.state || h.get("state") !== saved.state) return { error: "Sign-in failed. Start again from this tab." };
   const { error } = await supabase.auth.signInWithIdToken({ provider: "google", token: h.get("id_token"), nonce: saved.nonce });
-  return error ? "Sign-in failed. Try again." : null;
+  return error ? { error: "Sign-in failed. Try again." } : { fresh: true };
 }
 
+// Every column, so a sign-in doesn't fail while a migration that adds one is still being applied.
 async function fetchProfile(session) {
   if (!session) return null;
   const { data, error } = await supabase
     .from("user_profiles")
-    .select("id, username, username_changed_at")
+    .select("*")
     .eq("id", session.user.id)
     .maybeSingle();
   if (error) throw error;
@@ -74,6 +77,8 @@ function SupabaseAuthProvider({ children }) {
   const [profileError, setProfileError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [signInError, setSignInError] = useState(null);
+  const [restoring, setRestoring] = useState(false);
+  const [restored, setRestored] = useState(false); // this sign-in cancelled a pending account deletion
 
   useEffect(() => {
     let active = true;
@@ -84,10 +89,33 @@ function SupabaseAuthProvider({ children }) {
       let p = null;
       let failed = false;
       try {
-        const err = await googleReturn();
+        const { error: err, fresh } = await googleReturn();
         if (active && err) setSignInError(err);
         ({ data: { session: s } } = await supabase.auth.getSession());
         p = await fetchProfile(s);
+        // Signing in brings back an account that is waiting to be deleted. A session left over from
+        // before the deletion doesn't: it ends here.
+        if (p?.deletion_requested_at) {
+          let back = false;
+          if (fresh) {
+            setRestoring(true);
+            try {
+              await restoreAccount();
+              logAction("account.restore");
+              back = true;
+            } catch (e) {
+              console.error("Couldn't restore the account", e);
+              if (active) setSignInError("Sign-in failed. Try again.");
+            }
+          }
+          if (back) { p = { ...p, deletion_requested_at: null }; setRestored(true); }
+          else {
+            await supabase.auth.signOut({ scope: "local" });
+            // The page may have loaded the user's own posts with that session already.
+            if (!fresh) { window.location.reload(); return; }
+            s = null; p = null;
+          }
+        }
       } catch {
         failed = true;
       }
@@ -134,6 +162,8 @@ function SupabaseAuthProvider({ children }) {
     profileError,
     loading,
     signInError,
+    restoring,
+    restored,
     retryProfile: async () => {
       try {
         const p = await fetchProfile(session);
@@ -148,11 +178,15 @@ function SupabaseAuthProvider({ children }) {
       return googleRedirect();
     },
     signOut: () => supabase.auth.signOut(),
-    isUsernameTaken: async (username) => {
-      const { data, error } = await supabase.from("user_profiles").select("id").eq("username", username).maybeSingle();
-      if (error) throw error;
-      return !!data;
+    // Signs out on every device. Returns when the account will be deleted for good.
+    deleteAccount: async () => {
+      const at = await requestAccountDeletion();
+      logAction("account.delete", { until: new Date(at).toISOString() });
+      const { error } = await supabase.auth.signOut();
+      if (error) await supabase.auth.signOut({ scope: "local" });
+      return at;
     },
+    isUsernameTaken: usernameTaken,
     // Returns an error (23505 taken, PT429 changed too recently, 23514 not allowed) or null.
     changeUsername: async (username) => {
       const from = profile?.username;

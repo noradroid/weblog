@@ -1,6 +1,8 @@
 import { createClient } from "@supabase/supabase-js";
 
 export const BUCKET = "media";
+// Private: the files of accounts waiting to be deleted, under the same keys.
+export const HIDDEN = "media_hidden";
 
 const url = process.env.VITE_SUPABASE_URL;
 const serviceKey = process.env.SUPABASE_SECRET_KEY;
@@ -9,7 +11,7 @@ export const admin = url && serviceKey
   ? createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
   : null;
 
-export const bucket = () => admin.storage.from(BUCKET);
+export const bucket = (name = BUCKET) => admin.storage.from(name);
 
 export class HttpError extends Error {
   constructor(status, code, message) {
@@ -118,16 +120,48 @@ export async function signItem(row, { skipExisting = false } = {}) {
   };
 }
 
-export async function removeKeys(keys) {
+export async function removeKeys(keys, from = BUCKET) {
   const list = [...new Set(keys.filter(Boolean))];
   for (let i = 0; i < list.length; i += 100) {
-    const { error } = await bucket().remove(list.slice(i, i + 100));
+    const { error } = await bucket(from).remove(list.slice(i, i + 100));
     if (error) {
       console.error("remove failed", error);
       throw new HttpError(500, "server_error", "Could not delete the files.");
     }
   }
   return list.length;
+}
+
+// Copy, then delete the originals: a delete is what makes Storage drop its cached copies of a file.
+// A copy that's already there is from a run that stopped before the delete.
+async function moveKeys(keys, from, to) {
+  for (let i = 0; i < keys.length; i += 10) {
+    await Promise.all(keys.slice(i, i + 10).map(async (key) => {
+      const { error } = await bucket(from).copy(key, key, { destinationBucket: to });
+      if (error && String(error.statusCode) !== "409" && error.status !== 409) {
+        console.error("copy failed", key, error);
+        throw new HttpError(500, "server_error", "Could not move the files.");
+      }
+    }));
+  }
+  await removeKeys(keys, from);
+}
+
+// Puts files in the bucket their owner's state calls for (list_misplaced_media), all users' or one
+// user's, until none are left or the time is up. Safe to stop and run again.
+export async function placeMedia({ userId = null, budgetMs = 7000 } = {}) {
+  const until = Date.now() + budgetMs;
+  let moved = 0;
+  for (;;) {
+    const rows = await rpc("list_misplaced_media", { p_user_id: userId, p_limit: 50 });
+    if (!rows?.length) return { moved, remaining: false };
+    if (Date.now() > until) return { moved, remaining: true };
+    const of = (action) => rows.filter((r) => r.action === action).map((r) => r.name);
+    await moveKeys(of("hide"), BUCKET, HIDDEN);
+    await moveKeys(of("show"), HIDDEN, BUCKET);
+    await removeKeys(of("remove"), HIDDEN);
+    moved += rows.length;
+  }
 }
 
 export async function purge(rows) {

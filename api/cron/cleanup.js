@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { HttpError, handle, json, purge, removeKeys, rpc } from "../_lib/supabase.js";
+import { HIDDEN, HttpError, handle, json, placeMedia, purge, removeKeys, rpc } from "../_lib/supabase.js";
 
 const MAX_BATCHES = 10;
 const BATCH = 500;
@@ -19,6 +19,27 @@ const STEPS = {
     }
     return purged;
   },
+  // Accounts whose 30 days are up. One that fails doesn't stop the others. Files left behind by a
+  // failed removal have no row any more, so the next two steps pick them up.
+  deleted_accounts: async () => {
+    const due = await rpc("list_accounts_to_delete", {});
+    let deleted = 0;
+    let failed = 0;
+    for (const { user_id } of due ?? []) {
+      try {
+        const files = await rpc("delete_account", { p_user_id: user_id });
+        if (!files) continue; // restored since it was listed
+        deleted += 1;
+        const keys = files.flatMap((f) => [f.object_key, f.preview_key]);
+        await removeKeys(keys, HIDDEN);
+        await removeKeys(keys);
+      } catch (e) { console.error("deleting an account failed", user_id, e); failed += 1; }
+    }
+    if (failed) throw new Error(`${failed} account(s) failed, ${deleted} deleted`);
+    return deleted;
+  },
+  // Files of deleted or restored accounts that api/account/media didn't get to.
+  placed_media: async () => (await placeMedia()).moved,
   orphans_removed: async () => {
     const orphans = await rpc("list_orphan_media_objects", {});
     return removeKeys((orphans ?? []).map((o) => o.name));

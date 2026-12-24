@@ -21,7 +21,7 @@ function client() {
 
 const aborted = () => new DOMException("Aborted", "AbortError");
 
-async function call(path, body, method = "POST") {
+export async function call(path, body, method = "POST") {
   const { data: { session } } = await client().auth.getSession();
   if (!session) throw new UploadError("Sign in to upload media.", 401, "no_session");
   const res = await fetch(`/api/${path}`, {
