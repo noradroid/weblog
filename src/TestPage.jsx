@@ -16,7 +16,7 @@ export default function TestPage() {
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
-  useEffect(() => { document.title = "Media compression test · strayblog"; }, []);
+  useEffect(() => { document.title = "Media compression test | strayblog"; }, []);
 
   const select = (id) => { history.replaceState(null, "", `#${id}`); setTab(id); };
 

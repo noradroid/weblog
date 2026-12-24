@@ -43,6 +43,8 @@ The composer saves what you write as a draft, as you go and when it closes. Draf
 
 ### Blogs
 
+`/` is the main page; signed in, it goes to your own blog, which is also where publishing a post lands you. `/feed` is the feed, open to guests. Signing in from a post, blog or tag page returns there.
+
 `/u/<username>` is a user's blog; Profile in the nav opens your own. The owner's Customise button sets the blog name, description, layout (grid or feed), colour and animation, and every visitor sees the result. The colour defaults to Mist green; light or dark is up to the visitor. Animations (`src/effects.jsx`) are CSS only, play behind the posts, and are hidden for visitors whose system asks for reduced motion. These are real Supabase reads and writes (`src/blog.js`) on `user_blog_settings`, one optional row per user, where no row means defaults. A new customisation option is a new column there. The Follow button and the Friends tab are real (`user_connections`, `user_friends`).
 
 ### Saves

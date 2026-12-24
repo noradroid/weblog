@@ -796,7 +796,8 @@ function pop(el, kind) {
   el.setAttribute("data-pop", kind);
 }
 
-// /u/:handle/:id and /p/:id post, /u/:handle profile, /t/:tag tag page, /activity inbox, /settings your settings
+// /u/:handle/:id and /p/:id post, /u/:handle profile, /t/:tag tag page, /activity inbox, /settings your settings,
+// /feed everyone's posts, / the main page (your own blog once signed in)
 function routeFromPath() {
   const p = window.location.pathname;
   let m;
@@ -806,7 +807,8 @@ function routeFromPath() {
   if ((m = /^\/t\/([^/]+)\/?$/.exec(p))) { try { return { view: "tag", arg: normTag(decodeURIComponent(m[1])) }; } catch { /* bad escape */ } }
   if (/^\/settings\/?$/.test(p)) return { view: "settings", arg: null };
   if (/^\/activity\/?$/.test(p)) return { view: "activity", arg: null };
-  return { view: "feed", arg: null };
+  if (/^\/feed\/?$/.test(p)) return { view: "feed", arg: null };
+  return { view: "home", arg: null };
 }
 
 // Tags: 1 to 30 characters of any script or _. No whitespace of any width, punctuation, $+<=>^`|~ or
@@ -3450,7 +3452,7 @@ export default function App() {
   const setLook = (patch) => setLookState((l) => ({ ...l, ...patch }));
   const { session, profile, loading, signInError, signInWithGoogle, signOut, isUsernameTaken, createProfile, changeUsername } = useAuth();
   const dev = useFlag("dev_mode");
-  const [auth, setAuth] = useState(() => (["post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
+  const [auth, setAuth] = useState(() => (["feed", "post", "user", "tag"].includes(routeFromPath().view) ? "guest" : "login")); // login | handle | guest | authed
   const [username, setUsername] = useState(null);
   const [suggestion, setSuggestion] = useState("");
   const [posts, setPosts] = useState([]);
@@ -3462,7 +3464,7 @@ export default function App() {
       return showSeed ? [...rest, ...SEED].sort((a, b) => b.createdAt - a.createdAt) : rest;
     });
   }, [showSeed]);
-  const [view, setView] = useState(() => routeFromPath().view); // feed | post | user | tag | activity | settings (your profile is user with your handle)
+  const [view, setView] = useState(() => routeFromPath().view); // home | feed | post | user | tag | activity | settings (your profile is user with your handle)
   const [arg, setArg] = useState(() => routeFromPath().arg); // post id, handle or tag
   const postId = view === "post" ? arg : null;
   const setPostId = (id) => setArg(id);
@@ -3521,9 +3523,15 @@ export default function App() {
   }, [blogFor, blogs]);
 
   useEffect(() => {
-    const name = blogHandle && (blogs[blogHandle]?.name || `@${blogHandle}`);
-    document.title = name ? `${name} · strayblog` : "strayblog";
-  }, [blogHandle, blogs]);
+    if (loading) return;
+    if (auth === "login" || auth === "handle" || view === "home") { document.title = "strayblog | your microblogging platform"; return; }
+    const name = view === "post" ? authorPost && (authorPost.title?.trim() || `Post by @${authorHandle}`)
+      : view === "user" ? (!supabase || arg in blogs) && (blogs[arg]?.name || `@${arg}`)
+      : view === "tag" ? `#${arg}`
+      : authed && view === "activity" ? "Activity"
+      : authed && view === "settings" ? "Settings" : "Feed";
+    document.title = name ? `${name} | strayblog` : "strayblog";
+  }, [loading, auth, authed, view, arg, blogs, authorPost, authorHandle]);
 
   useEffect(() => {
     try {
@@ -3534,6 +3542,9 @@ export default function App() {
       const r = routeFromPath();
       setStory(null);
       setView(r.view); setArg(r.arg);
+      // Back or Forward from the sign-in page to one that reads without an account. The sign-in return
+      // sends its own popstate (not trusted), and stays on the sign-in page to show an error.
+      if (e.isTrusted && ["feed", "post", "user", "tag"].includes(r.view)) setAuth((a) => (a === "login" ? "guest" : a));
       // After the page you went back to has rendered, return to where you were on it.
       const y = e.state?.scroll ?? 0;
       requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, y)));
@@ -3551,6 +3562,13 @@ export default function App() {
       setAuth("handle");
     } else setAuth((a) => (a === "authed" || a === "handle" ? "login" : a));
   }, [loading, session, profile]);
+
+  // Signed in on the main page: go to your blog, in place of the main page's history entry.
+  useEffect(() => {
+    if (!authed || !username || view !== "home") return;
+    setArg(username); setView("user");
+    try { window.history.replaceState(window.history.state, "", `/u/${username}`); } catch { /* sandboxed preview */ }
+  }, [authed, username, view]);
 
   // Real posts from Supabase, shown alongside the seed posts.
   const uid = session?.user?.id ?? null;
@@ -3713,9 +3731,11 @@ export default function App() {
 
   if (loading) return null;
 
-  if (auth === "login") {
+  const goFeed = () => { setView("feed"); setPostId(null); pushPath("/feed"); window.scrollTo(0, 0); };
+
+  if (auth === "login" || (guest && view === "home")) {
     return (
-      <SignIn theme={theme} setTheme={setTheme} look={look} setLook={setLook} onGuest={() => setAuth("guest")}
+      <SignIn theme={theme} setTheme={setTheme} look={look} setLook={setLook} onGuest={() => { setAuth("guest"); if (!["feed", "post", "user", "tag"].includes(view)) goFeed(); }}
         onLogin={signInWithGoogle} error={signInError} />
     );
   }
@@ -3723,13 +3743,18 @@ export default function App() {
     return <ChooseHandle theme={theme} setTheme={setTheme} look={look} setLook={setLook} suggestion={suggestion} isTaken={isUsernameTaken} onConfirm={createProfile} />;
   }
 
-  const goLogin = () => { setGateMsg(null); setAuth("login"); };
+  if (view === "home") return null; // on the way to your blog
+
+  // From the feed, signing in goes by the main page and on to your blog; from other pages it returns there.
+  const goLogin = () => {
+    setGateMsg(null); setAuth("login");
+    if (view === "feed") { setView("home"); setArg(null); pushPath("/"); }
+  };
   const gate = (what) => setGateMsg(typeof what === "string" ? what : "do that");
   const write = () => (authed ? setComposing({ draft: null }) : gate("write a post"));
   const saveDraft = async (d) => { await putDraft({ ...d, owner: draftOwner }); reloadDrafts(); };
   const dropDraft = async (id) => { await deleteDraft(id); reloadDrafts(); };
-  const logout = () => { forgetActivity(); signOut(); setAuth("login"); setUsername(null); setView("feed"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
-  const goFeed = () => { setView("feed"); setPostId(null); pushPath("/"); window.scrollTo(0, 0); };
+  const logout = () => { forgetActivity(); signOut(); setAuth("login"); setUsername(null); setView("home"); setArg(null); pushPath("/"); setStory(null); setComposing(false); };
   const goProfile = () => { setStory(null); setArg(username); setView("user"); pushPath(`/u/${username}`); window.scrollTo(0, 0); };
   // comment: open the post scrolled to that comment; comments: scrolled to the comments.
   const openPost = (id, { edit = false, comment = null, comments = false } = {}) => {
@@ -4122,11 +4147,10 @@ export default function App() {
           onDeleteDraft={(d) => dropDraft(d.id).then(() => setToast("Draft deleted"), (e) => { console.error("Couldn't delete draft", e); setToast("Couldn't delete the draft. Try again."); })}
           onClose={(result) => { setComposing(false); if (result === "saved") setToast("Saved to drafts"); }}
           onPublish={async (p, draftInfo) => {
-            // A post that won't be in the feed lands you on your profile, where it is.
+            // You land on your blog, where the post is, whoever can see it.
             const close = () => {
               setComposing(false);
-              if (listed(p)) { setView("feed"); pushPath("/"); }
-              else { setView("user"); setArg(username); pushPath(`/u/${username}`); }
+              if (!ownBlog) { setView("user"); setArg(username); pushPath(`/u/${username}`); }
               window.scrollTo(0, 0);
             };
             if (p.format === "text" && !p.items.length) {
