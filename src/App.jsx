@@ -400,7 +400,7 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-chips button{display:inline-flex;align-items:center;gap:var(--s2);padding:var(--s1) var(--s3);border:1px solid var(--rule);border-radius:var(--r-btn);font-size:14px}
 .dp-chips button[aria-checked="true"]{border-color:var(--ink);font-weight:600}
 .dp-blog-ed .dp-gate-bar{margin-top:0}
-.dp-set-title{padding:var(--s3) 0 var(--s2)}
+.dp-set-top{display:flex;justify-content:space-between;align-items:baseline;gap:var(--s4);padding:var(--s3) 0 var(--s2)}
 .dp-set-sec{padding-top:var(--s6)}
 .dp-set-h{font-size:13px;font-weight:600;color:var(--ink3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:var(--s3)}
 .dp-set-note{font-size:14px;color:var(--ink2);margin-bottom:var(--s3)}
@@ -2372,7 +2372,10 @@ function SettingsPage({ uid, username, handleField, autoplay, setAutoplay, subs,
     <div className="dp-row">
       <div className="dp-main">
         <button type="button" className="dp-back" onClick={onBack}><ArrowLeft size={16} />Your blog</button>
-        <h1 className="dp-handle-lg dp-set-title">Settings</h1>
+        <div className="dp-set-top">
+          <h1 className="dp-handle-lg">Settings</h1>
+          <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
+        </div>
         <section className="dp-set-sec" aria-labelledby="set-account">
           <h2 className="dp-set-h" id="set-account">Account</h2>
           {handleField}
@@ -2414,9 +2417,6 @@ function SettingsPage({ uid, username, handleField, autoplay, setAutoplay, subs,
               ))}
             </ul>
           )}
-        </section>
-        <section className="dp-set-sec">
-          <button type="button" className="dp-quiet" onClick={onLogout}>Log out</button>
         </section>
         <section className="dp-set-sec" aria-labelledby="set-delete">
           <h2 className="dp-set-h" id="set-delete">Delete account</h2>
@@ -4047,7 +4047,7 @@ export default function App() {
       : view === "user" ? !(arg in blogs) || !(arg in userPosts)
       : view === "tag" ? !(arg in tagPosts)
       : (view === "settings" || view === "activity") && authed ? false
-      : !feedReady && posts.length === 0);
+      : !feedReady);
   const nav = { openUser, openTag };
   const blog = (ownBlog && blogDraft) || (blogHandle && blogs[blogHandle]) || DEFAULT_BLOG;
   const onBlog = Boolean(blogHandle) && !pageLoading;
