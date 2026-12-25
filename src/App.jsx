@@ -505,6 +505,12 @@ button.dp-handle:hover{text-decoration:underline;text-underline-offset:3px}
 .dp-over .dp-caption{color:rgba(255,255,255,.88);margin-top:var(--s2)}
 .dp-story-h .dp-time{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .dp-story-h .dp-meta{overflow:hidden}
+@media (max-width:759px){
+  .dp-story .dp-title{font-size:24px}
+  .dp-story .dp-prose{font-size:17px}
+  .dp-over .dp-title{font-size:20px}
+  .dp-over .dp-caption{font-size:14px}
+}
 
 /* sign in */
 .dp-auth{min-height:100vh;max-width:440px;margin:0 auto;padding:var(--s7) var(--s5);display:flex;flex-direction:column;justify-content:center;gap:var(--s6)}
